@@ -186,7 +186,9 @@ class ExpenseDetailPage extends ConsumerWidget {
                     Icons.receipt_long_outlined,
                     "Jenis Biaya",
                     costTypeName(ref.watch(costTypesProvider).valueOrNull ?? const [], exp.costTypeId) ??
-                        (exp.costTypeId == null ? 'Belum dipilih' : '#${exp.costTypeId}'),
+                        (exp.costTypeId == null
+                            ? 'Belum dipilih'
+                            : (exp.costTypeName.isNotEmpty ? '${exp.costTypeName} (sudah dihapus)' : '#${exp.costTypeId}')),
                   ),
                 ),
                 const Divider(height: 28),

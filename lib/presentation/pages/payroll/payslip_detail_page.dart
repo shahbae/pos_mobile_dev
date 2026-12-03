@@ -159,8 +159,8 @@ class _PayslipDetailPageState extends ConsumerState<PayslipDetailPage> {
                     const SizedBox(height: 6),
                     Text(
                       '${s.complaintDeadline == null ? '' : 'Bisa diajukan sampai ${payrollDate(s.complaintDeadline)}. '}'
-                      'Slip yang sudah terbit tidak diubah. Bila komplainmu diterima, '
-                      'kekurangannya disusulkan di slip berikutnya.',
+                      'Bila komplainmu diterima, slip ini dibetulkan. Kalau ternyata kurang '
+                      'bayar, kekurangannya ditransfer susulan.',
                       style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                     ),
                   ],
