@@ -12,6 +12,7 @@ import 'package:pos_mobile/data/services/api_provider.dart';
 import 'package:pos_mobile/data/services/push_service.dart';
 import 'package:pos_mobile/presentation/pages/expenses/expense_list_page.dart';
 import 'package:pos_mobile/presentation/pages/help/help_ticket_detail_page.dart';
+import 'package:pos_mobile/presentation/pages/payroll/payslip_detail_page.dart';
 import 'package:pos_mobile/presentation/pages/shipments/shipment_detail_page.dart';
 import 'package:pos_mobile/presentation/pages/stock_audits/stock_audit_detail_page.dart';
 import 'package:pos_mobile/presentation/pages/reminders/reminder_detail_page.dart';
@@ -168,6 +169,8 @@ Future<void> openPushTarget(BuildContext context, String target) async {
     'stock-audits' when id != null => StockAuditDetailPage(auditId: id),
     'expenses' => const ExpenseListPage(),
     'shipments' when id != null => ShipmentDetailPage(shipmentId: id),
+    // Slip dibetulkan dari komplain (revisi penggajian 21 Nov).
+    'payslips' when id != null => PayslipDetailPage(payslipId: id),
     _ => null,
   };
   if (page == null) return;

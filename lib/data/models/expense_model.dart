@@ -16,6 +16,10 @@ class ExpenseModel {
   /// jenis, pengeluaran tidak ikut dihitung KPI.
   final int? costTypeId;
 
+  /// Nama jenis biaya dari server, juga bila jenisnya sudah dihapus dari
+  /// daftar (catatan 2 Des). Kosong dari server lama.
+  final String costTypeName;
+
   /// ACC SPV (revisi KPI 11 Nov, SPV-A7): `approved` / `pending` /
   /// `rejected`. Yang menunggu atau ditolak tidak dihitung sebagai
   /// pengeluaran; yang ditolak harus dikembalikan ke laci.
@@ -44,6 +48,7 @@ class ExpenseModel {
     this.createdAt,
     this.photoUrl,
     this.costTypeId,
+    this.costTypeName = '',
     this.approvalStatus = 'approved',
     this.approvalNote = '',
     this.approvalDecidedBy,
@@ -76,6 +81,7 @@ class ExpenseModel {
           ? null
           : j['photo_url'].toString(),
       costTypeId: j['cost_type_id'] is num ? (j['cost_type_id'] as num).toInt() : int.tryParse('${j['cost_type_id'] ?? ''}'),
+      costTypeName: j['cost_type_name']?.toString() ?? '',
       approvalStatus: (j['approval_status']?.toString().isNotEmpty ?? false) ? j['approval_status'].toString() : 'approved',
       approvalNote: j['approval_note']?.toString() ?? '',
       approvalDecidedBy: j['approval_decided_by'] is num ? (j['approval_decided_by'] as num).toInt() : null,
