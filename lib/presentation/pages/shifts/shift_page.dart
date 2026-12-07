@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pos_mobile/presentation/widgets/pickup_actions.dart';
 import 'package:pos_mobile/presentation/widgets/offline_hold.dart';
 import 'package:pos_mobile/presentation/providers/offline_provider.dart';
 import 'package:intl/intl.dart';
@@ -145,6 +146,10 @@ class ShiftPage extends ConsumerWidget {
     if (!context.mounted) return;
     // Ceklis foto closing (Tahap 6): diingatkan, tidak memblokir.
     await remindClosingChecklist(context, ref);
+    if (!context.mounted) return;
+    // Web Pickup (Tahap 8): pesanan web yang belum diambil tidak disapu tutup
+    // shift; diingatkan saja, tidak menahan.
+    await remindOpenWebOrders(context, ref);
     if (!context.mounted) return;
     final amount = await _askAmount(
       context,

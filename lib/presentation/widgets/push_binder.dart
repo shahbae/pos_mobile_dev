@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show appFlavor;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:pos_mobile/presentation/pages/kitchen/kitchen_display_page.dart';
 import 'package:pos_mobile/presentation/pages/kpi/directives_page.dart';
 
 import 'package:pos_mobile/core/auth/role_access.dart';
@@ -171,6 +172,8 @@ Future<void> openPushTarget(BuildContext context, String target) async {
     'shipments' when id != null => ShipmentDetailPage(shipmentId: id),
     // Slip dibetulkan dari komplain (revisi penggajian 21 Nov).
     'payslips' when id != null => PayslipDetailPage(payslipId: id),
+    // Web Pickup (Tahap 8): pesanan baru dan "Buat sekarang".
+    'kitchen' => const KitchenDisplayPage(),
     _ => null,
   };
   if (page == null) return;

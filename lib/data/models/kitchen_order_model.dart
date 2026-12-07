@@ -24,6 +24,16 @@ const kitchenStatusClosed = 'closed';
 /// Diserahkan bila pelanggannya kembali. Tutup shift menyapunya ke `closed`.
 const kitchenStatusSkipped = 'skipped';
 
+/// "Terjadwal" (Web Pickup, Tahap 8): pesanan web yang sudah lunas tetapi jam
+/// ambilnya masih jauh. **Hanya dibuat server**; naik sendiri ke `queued` pada
+/// jam ambil − waktu buat − jeda, lalu datang sebagai `order.paid`. Snapshot
+/// hanya memuatnya bila diminta, dan tidak ada tombol yang menyetelnya.
+const kitchenStatusScheduled = 'scheduled';
+
+/// Asal pesanan di kartu (`source`): `online`/`offline` = kasir,
+/// `web_pickup` = dipesan pelanggan dari web.
+const kitchenSourceWebPickup = 'web_pickup';
+
 /// Status yang membuat kartu hilang dari layar.
 bool isKitchenTerminalStatus(String status) =>
     status == kitchenStatusServed || status == kitchenStatusClosed;
@@ -114,10 +124,54 @@ String kitchenStatusLabel(String status) {
       return 'Tutup Shift';
     case kitchenStatusSkipped:
       return 'Ditinggal';
+    case kitchenStatusScheduled:
+      return 'Terjadwal';
     default:
       return status;
   }
 }
+
+/// Bagian Web Pickup sebuah kartu (`pickup` di JSON): nomor P yang disebut
+/// pelanggan, jam ambil, dan id pesanan web untuk tombol Selesai / Tidak
+/// diambil / Gagal sistem (`/pickup-orders/:id/…`).
+class KitchenPickup {
+  final int id;
+  final String orderNo;
+  final DateTime? pickupAt;
+  final String customerName;
+
+  const KitchenPickup({required this.id, this.orderNo = '', this.pickupAt, this.customerName = ''});
+
+  factory KitchenPickup.fromJson(Map<String, dynamic> json) {
+    final raw = json['pickup_at']?.toString();
+    return KitchenPickup(
+      id: _toInt(json['id']) ?? 0,
+      orderNo: json['order_no']?.toString() ?? '',
+      pickupAt: (raw == null || raw.isEmpty) ? null : DateTime.tryParse(raw)?.toLocal(),
+      customerName: json['customer_name']?.toString() ?? '',
+    );
+  }
+
+  /// Tag notifikasi push pesanan ini (`pickup.new` lalu `pickup.release`
+  /// memakai tag yang sama), untuk menghentikan alarm "Buat sekarang".
+  String get pushTag => 'pickup-$id';
+}
+
+/// Sedotan otomatis untuk pesanan web, dengan aturan yang sama dengan checkout
+/// kasir: `with_topping` = gelas bertopping, `without_topping` = sisanya.
+int pickupSedotanAutoQty(KitchenOrder order, String autoFor) {
+  switch (autoFor) {
+    case 'with_topping':
+      return order.items.where((i) => i.toppings.isNotEmpty).fold(0, (s, i) => s + i.qty);
+    case 'without_topping':
+      return order.items.where((i) => i.toppings.isEmpty).fold(0, (s, i) => s + i.qty);
+    default:
+      return 0;
+  }
+}
+
+/// Jam "12.49" untuk label kartu.
+String kitchenClock(DateTime t) => '${t.hour.toString().padLeft(2, '0')}.${t.minute.toString().padLeft(2, '0')}';
 
 /// Satu baris item pada kartu dapur.
 class KitchenOrderItem {
@@ -190,6 +244,12 @@ class KitchenOrder {
   /// jangan tampilkan penanda telat sama sekali.
   final DateTime? estimatedReadyAt;
 
+  /// `online` / `offline` / `web_pickup`. Kosong dari server lama.
+  final String source;
+
+  /// Terisi untuk pesanan Web Pickup.
+  final KitchenPickup? pickup;
+
   const KitchenOrder({
     required this.id,
     required this.branchId,
@@ -203,6 +263,8 @@ class KitchenOrder {
     this.prepMinutes = 0,
     this.queueNo = 0,
     this.estimatedReadyAt,
+    this.source = '',
+    this.pickup,
   });
 
   factory KitchenOrder.fromJson(Map<String, dynamic> json) {
@@ -228,6 +290,8 @@ class KitchenOrder {
       estimatedReadyAt: (rawReadyAt == null || rawReadyAt.isEmpty)
           ? null
           : DateTime.tryParse(rawReadyAt)?.toLocal(),
+      source: json['source']?.toString() ?? '',
+      pickup: json['pickup'] is Map ? KitchenPickup.fromJson(Map<String, dynamic>.from(json['pickup'] as Map)) : null,
     );
   }
 
@@ -245,7 +309,22 @@ class KitchenOrder {
       prepMinutes: prepMinutes,
       queueNo: queueNo,
       estimatedReadyAt: estimatedReadyAt,
+      source: source,
+      pickup: pickup,
     );
+  }
+
+  /// Pesanan dari web pelanggan (Tahap 8).
+  bool get isWebPickup => pickup != null || source == kitchenSourceWebPickup;
+
+  /// Nama pemesan: dari transaksi, atau dari pesanan web.
+  String get displayCustomer => customerName.isNotEmpty ? customerName : (pickup?.customerName ?? '');
+
+  /// Tidak diambil baru boleh ditandai sesudah jam ambil lewat (server
+  /// menolak lebih awal dengan `not_due`).
+  bool noShowDue(DateTime now) {
+    final at = pickup?.pickupAt;
+    return at != null && !now.isBefore(at);
   }
 
   /// Sudah berapa lama pesanan ini menunggu sejak dibayar.
@@ -274,12 +353,17 @@ class KitchenOrder {
   /// kasir jadi menyebut angka yang sama. Nomor nota dipakai sebagai cadangan
   /// untuk pesanan lama yang belum punya nomor antrean.
   String get displayNumber {
+    // Pesanan web dipanggil dengan nomor P-nya, bukan nomor antrean.
+    final p = pickup?.orderNo ?? '';
+    if (p.isNotEmpty) return p;
     if (queueNo > 0) return 'Antrian $queueNo';
     return invoiceNo.isNotEmpty ? invoiceNo : '#$id';
   }
 
   /// Label pendek untuk pita antrean: "#12", atau nomor invoice terakhir.
   String get shortNumber {
+    final p = pickup?.orderNo ?? '';
+    if (p.isNotEmpty) return p;
     if (queueNo > 0) return '#$queueNo';
     if (invoiceNo.length > 4) return '#${invoiceNo.substring(invoiceNo.length - 4)}';
     return invoiceNo.isNotEmpty ? invoiceNo : '#$id';
