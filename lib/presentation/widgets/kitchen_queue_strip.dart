@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:pos_mobile/core/auth/role_access.dart';
 import 'package:pos_mobile/data/models/kitchen_order_model.dart';
 import 'package:pos_mobile/presentation/pages/kitchen/kitchen_display_page.dart';
+import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 import 'package:pos_mobile/presentation/providers/kitchen_provider.dart';
+import 'package:pos_mobile/presentation/widgets/pickup_actions.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 
 /// Pita monitoring pesanan kasir di kepala layar Pilih Produk (revisi owner
@@ -115,7 +118,9 @@ class _QueueChip extends StatelessWidget {
     final ready = order.status == kitchenStatusReady;
     final minutes = order.paidAt == null ? null : order.waiting.inMinutes;
     final late = order.isLate || (!order.hasEstimate && (minutes ?? 0) >= 6);
-    final color = ready ? const Color(0xFF16A34A) : (late ? AppTheme.danger : const Color(0xFFD97706));
+    final color = ready
+        ? const Color(0xFF16A34A)
+        : (late ? AppTheme.danger : (order.isWebPickup ? webPickupColor : const Color(0xFFD97706)));
     return Material(
       color: ready ? color : color.withValues(alpha: 0.10),
       borderRadius: BorderRadius.circular(10),
@@ -145,8 +150,11 @@ class _QueueChip extends StatelessWidget {
 }
 
 /// Rincian satu pesanan dari pita: isi pesanan, lalu Diserahkan (bila siap)
-/// atau Ditinggal (pelanggan pergi).
+/// atau Ditinggal (pelanggan pergi). Pesanan web: Selesai (pilih kantong &
+/// sedotan), Tidak diambil sesudah jam ambil, dan Gagal sistem untuk leader ke
+/// atas.
 Future<void> showQueueOrderSheet(BuildContext context, WidgetRef ref, KitchenOrder order) {
+  if (order.isWebPickup) return _showWebOrderSheet(context, ref, order);
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
@@ -210,6 +218,88 @@ Future<void> showQueueOrderSheet(BuildContext context, WidgetRef ref, KitchenOrd
         ),
       );
     },
+  );
+}
+
+Future<void> _showWebOrderSheet(BuildContext context, WidgetRef ref, KitchenOrder order) {
+  final canFail = canMarkPickupFailed(ref.read(authProvider).held);
+  final due = order.noShowDue(DateTime.now());
+  final at = order.pickup?.pickupAt;
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Text(order.displayNumber, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+              const SizedBox(width: 8),
+              const WebPickupBadge(),
+            ]),
+            Text(
+              [kitchenStatusLabel(order.status), pickupSubtitle(order)].where((s) => s.isNotEmpty).join(' · '),
+              style: const TextStyle(color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 8),
+            for (final it in order.items)
+              Text('${it.qty}× ${it.displayName}${it.toppings.isEmpty ? '' : ' + ${it.toppings.join(', ')}'}'),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: due
+                        ? () {
+                            Navigator.pop(ctx);
+                            confirmPickupNoShow(context, ref, order);
+                          }
+                        : null,
+                    style: OutlinedButton.styleFrom(foregroundColor: AppTheme.danger, minimumSize: const Size(0, 44)),
+                    child: const Text('Tidak diambil'),
+                  ),
+                ),
+                if (order.status == kitchenStatusReady) ...[
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        showPickupCompleteSheet(context, order);
+                      },
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A), minimumSize: const Size(0, 44)),
+                      child: const Text('Selesai'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              due || at == null
+                  ? 'Tidak diambil = pelanggan tidak datang. Pembayaran tetap tercatat.'
+                  : 'Tidak diambil bisa ditandai sesudah jam ambil (${kitchenClock(at)}).',
+              style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+            ),
+            if (canFail)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    showPickupFailDialog(context, ref, order);
+                  },
+                  style: TextButton.styleFrom(foregroundColor: AppTheme.danger, padding: EdgeInsets.zero),
+                  child: const Text('Gagal sistem (pesanan tidak bisa dibuat)'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
   );
 }
 

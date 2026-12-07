@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'package:pos_mobile/core/auth/role_access.dart';
 import 'package:pos_mobile/data/models/kitchen_order_model.dart';
+import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 import 'package:pos_mobile/presentation/providers/duty_provider.dart';
 import 'package:pos_mobile/presentation/providers/kitchen_provider.dart';
 import 'package:pos_mobile/presentation/widgets/kitchen_queue_strip.dart';
+import 'package:pos_mobile/presentation/widgets/pickup_actions.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 
 /// Layar monitoring pesanan (Kitchen Display System).
@@ -43,15 +46,23 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
     // Provider dibaca setelah frame pertama supaya tidak memodifikasi state
     // saat build sedang berjalan.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(kitchenDisplayProvider.notifier).start();
+      if (mounted) _startAndSilence();
     });
+  }
+
+  /// Membuka Monitoring = sudah melihat pesanan web yang naik antrean, jadi
+  /// alarm "Buat sekarang" dihentikan.
+  Future<void> _startAndSilence() async {
+    final notifier = ref.read(kitchenDisplayProvider.notifier);
+    await notifier.start();
+    if (mounted) notifier.silenceVisibleWebAlarms();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Koneksi socket mati saat app di background — sambungkan ulang dari nol.
     if (state == AppLifecycleState.resumed && mounted) {
-      ref.read(kitchenDisplayProvider.notifier).start();
+      _startAndSilence();
     }
   }
 
@@ -70,6 +81,10 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
     final views = ref.watch(kitchenViewsProvider);
     final view = _picked != null && views.contains(_picked) ? _picked! : views.first;
     final orders = kitchenOrdersForView(state.orders, view);
+    // Peran hanya dibaca bila ada pesanan web: layar kasir biasa tidak
+    // bergantung pada sesi login sama sekali (sama seperti sebelum Tahap 8).
+    final hasWeb = state.scheduled.isNotEmpty || state.orders.any((o) => o.isWebPickup);
+    final canFail = hasWeb && canMarkPickupFailed(ref.watch(authProvider).held);
 
     ref.listen<KitchenDisplayState>(kitchenDisplayProvider, (prev, next) {
       final err = next.error;
@@ -114,6 +129,11 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
                     onPick: (v) => setState(() => _picked = v),
                     onShowSkipped: () => showSkippedOrdersSheet(context, ref),
                   ),
+                  if (state.scheduled.isNotEmpty)
+                    _ScheduledSection(
+                      orders: state.scheduled,
+                      onFail: canFail ? (o) => showPickupFailDialog(context, ref, o) : null,
+                    ),
                   Expanded(
                     child: orders.isEmpty
                         ? _EmptyState(view: view, onRefresh: notifier.refresh)
@@ -138,14 +158,28 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
                                   itemCount: orders.length,
                                   itemBuilder: (context, i) {
                                     final order = orders[i];
+                                    final web = order.isWebPickup;
+                                    final cashier = view == KitchenView.cashier;
+                                    // Pesanan web diserahkan lewat Selesai (pilih
+                                    // kantong & sedotan), bukan Diserahkan.
+                                    final webHandover = web && order.status == kitchenStatusReady;
                                     return _OrderCard(
                                       order: order,
                                       canAdvance: kitchenViewCanAdvance(view, order.status),
-                                      onAdvance: () => notifier.advance(order),
+                                      actionLabel: webHandover ? 'Selesai' : null,
+                                      onAdvance: webHandover
+                                          ? () => showPickupCompleteSheet(context, order)
+                                          : () => notifier.advance(order),
                                       // Ditinggal: tugas kasir (revisi 21 Nov).
-                                      onSkip: view == KitchenView.cashier
+                                      // Pesanan web memakai Tidak diambil.
+                                      onSkip: cashier && !web
                                           ? () => notifier.setStatus(order, kitchenStatusSkipped)
                                           : null,
+                                      onNoShow: cashier && web && order.noShowDue(DateTime.now())
+                                          ? () => confirmPickupNoShow(context, ref, order)
+                                          : null,
+                                      showNoShow: cashier && web,
+                                      onFail: web && canFail ? () => showPickupFailDialog(context, ref, order) : null,
                                     );
                                   },
                                 );
@@ -227,6 +261,119 @@ class _ViewHeader extends StatelessWidget {
   }
 }
 
+/// Pesanan web Terjadwal (Tahap 8): sudah lunas, belum waktunya dibuat. Naik
+/// sendiri ke antrean menjelang jam ambil, dengan alarm. Tertutup bawaan supaya
+/// antrean tetap mendapat layar.
+class _ScheduledSection extends StatefulWidget {
+  final List<KitchenOrder> orders;
+  final void Function(KitchenOrder)? onFail;
+  const _ScheduledSection({required this.orders, this.onFail});
+
+  @override
+  State<_ScheduledSection> createState() => _ScheduledSectionState();
+}
+
+class _ScheduledSectionState extends State<_ScheduledSection> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final next = widget.orders.first;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Container(
+        decoration: BoxDecoration(
+          color: webPickupColor.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: webPickupColor.withValues(alpha: 0.4)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => setState(() => _open = !_open),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.event_available, size: 20, color: webPickupColor),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Terjadwal (${widget.orders.length})',
+                            style: const TextStyle(fontWeight: FontWeight.w900, color: AppTheme.textPrimary),
+                          ),
+                          Text(
+                            'Berikutnya ${next.displayNumber} · ${pickupSubtitle(next)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(_open ? Icons.expand_less : Icons.expand_more),
+                  ],
+                ),
+              ),
+            ),
+            if (_open) ...[
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  'Pesanan web yang sudah dibayar. Naik ke antrean sendiri menjelang jam ambil, dengan bunyi alarm.',
+                  style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                ),
+              ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 220),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(12, 6, 4, 8),
+                  itemCount: widget.orders.length,
+                  separatorBuilder: (_, _) => const Divider(height: 12),
+                  itemBuilder: (context, i) {
+                    final o = widget.orders[i];
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${o.displayNumber} · ${pickupSubtitle(o)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                              Text(
+                                o.items.map((it) => '${it.qty}× ${it.displayName}').join(', '),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (widget.onFail != null)
+                          PopupMenuButton<String>(
+                            tooltip: 'Lainnya',
+                            icon: const Icon(Icons.more_vert, size: 20),
+                            onSelected: (_) => widget.onFail!(o),
+                            itemBuilder: (_) => const [PopupMenuItem(value: 'fail', child: Text('Gagal sistem'))],
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 const _green = Color(0xFF16A34A);
 const _amber = Color(0xFFD97706);
 
@@ -265,15 +412,37 @@ class _OrderCard extends StatelessWidget {
   final bool canAdvance;
   final VoidCallback onAdvance;
 
+  /// Label tombol utama bila berbeda dari alurnya (pesanan web: "Selesai").
+  final String? actionLabel;
+
   /// Tandai Ditinggal (pelanggan pergi). Null = tidak ditawarkan.
   final VoidCallback? onSkip;
 
-  const _OrderCard({required this.order, required this.canAdvance, required this.onAdvance, this.onSkip});
+  /// Web Pickup: Tidak diambil. [showNoShow] menampilkan tombolnya; null
+  /// [onNoShow] = belum lewat jam ambil (tombol mati).
+  final bool showNoShow;
+  final VoidCallback? onNoShow;
+
+  /// Web Pickup: Gagal sistem (owner, SPV, leader). Null = tidak ditawarkan.
+  final VoidCallback? onFail;
+
+  const _OrderCard({
+    required this.order,
+    required this.canAdvance,
+    required this.onAdvance,
+    this.actionLabel,
+    this.onSkip,
+    this.showNoShow = false,
+    this.onNoShow,
+    this.onFail,
+  });
 
   @override
   Widget build(BuildContext context) {
     final urgency = _urgencyColor(order);
-    final actionLabel = canAdvance ? kitchenActionLabel(order.status) : null;
+    final actionLabel = canAdvance ? (this.actionLabel ?? kitchenActionLabel(order.status)) : null;
+    final web = order.isWebPickup;
+    final pickupAt = order.pickup?.pickupAt;
 
     return Container(
       decoration: BoxDecoration(
@@ -299,19 +468,26 @@ class _OrderCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        order.displayNumber,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.textPrimary,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              order.displayNumber,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (web) ...[const SizedBox(width: 6), const WebPickupBadge()],
+                        ],
                       ),
-                      if (order.customerName.isNotEmpty)
+                      if (order.displayCustomer.isNotEmpty)
                         Text(
-                          order.customerName,
+                          order.displayCustomer,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -323,6 +499,11 @@ class _OrderCard extends StatelessWidget {
                       // Janji siap yang tercetak di nota pelanggan. Tanpa
                       // estimasi baris ini tidak muncul sama sekali.
                       if (order.hasEstimate) _EstimateLine(order: order),
+                      if (pickupAt != null)
+                        Text(
+                          'Diambil pukul ${kitchenClock(pickupAt)}',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: webPickupColor),
+                        ),
                     ],
                   ),
                 ),
@@ -361,7 +542,7 @@ class _OrderCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             child: Row(
               children: [
-                if (order.paymentMethod.isNotEmpty) ...[
+                if (order.paymentMethod.isNotEmpty && !web) ...[
                   Icon(
                     Icons.payments_outlined,
                     size: 14,
@@ -377,36 +558,69 @@ class _OrderCard extends StatelessWidget {
                     ),
                   ),
                 ],
-                const Spacer(),
-                if (onSkip != null) ...[
-                  TextButton(
-                    onPressed: onSkip,
-                    style: TextButton.styleFrom(foregroundColor: AppTheme.danger, padding: const EdgeInsets.symmetric(horizontal: 8)),
-                    child: const Text('Ditinggal', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                if (actionLabel != null)
-                  FilledButton(
-                    onPressed: onAdvance,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: urgency,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                const SizedBox(width: 8),
+                // Deret tombol mengecil sendiri bila tak muat (HP 360 dp dengan
+                // huruf besar, atau kartu leader yang memuat Tidak diambil + ⋮ +
+                // Selesai), bukan meluber keluar kartu.
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                        if (onSkip != null) ...[
+                          TextButton(
+                            onPressed: onSkip,
+                            style: TextButton.styleFrom(foregroundColor: AppTheme.danger, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                            child: const Text('Ditinggal', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        if (showNoShow) ...[
+                          TextButton(
+                            onPressed: onNoShow,
+                            style: TextButton.styleFrom(foregroundColor: AppTheme.danger, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                            child: const Text('Tidak diambil', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                          ),
+                          const SizedBox(width: 2),
+                        ],
+                        if (onFail != null)
+                          PopupMenuButton<String>(
+                            tooltip: 'Lainnya',
+                            icon: const Icon(Icons.more_vert, size: 20),
+                            padding: EdgeInsets.zero,
+                            onSelected: (_) => onFail!(),
+                            itemBuilder: (_) => const [PopupMenuItem(value: 'fail', child: Text('Gagal sistem'))],
+                          ),
+                        if (actionLabel != null)
+                          FilledButton(
+                            onPressed: onAdvance,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: urgency,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: Text(
+                              actionLabel,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    child: Text(
-                      actionLabel,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 13,
-                      ),
-                    ),
                   ),
+                ),
               ],
             ),
           ),
