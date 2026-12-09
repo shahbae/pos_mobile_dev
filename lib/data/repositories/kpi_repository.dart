@@ -112,6 +112,16 @@ class KpiRepository {
 
   // ------------------------------------------------ deep cleaning mingguan
 
+  /// `GET /me/upsell-commission` — komisi up-sell periode berjalan (T4).
+  Future<MyUpsellCommission> myUpsellCommission() async {
+    try {
+      final res = await api.dio.get('/me/upsell-commission');
+      return MyUpsellCommission.fromJson(_data(res));
+    } on DioException catch (e) {
+      throw _error(e, 'Gagal memuat komisi up-sell');
+    }
+  }
+
   /// `GET /me/deep-clean` — set deep cleaning outlet minggu ini (revisi 15 Nov).
   /// Leader dan karyawan; karyawan di cabang yang mewajibkan jadwal ditolak
   /// 403 tanpa jadwal hari ini, pesannya ditampilkan apa adanya.

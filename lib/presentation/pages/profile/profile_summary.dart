@@ -11,6 +11,7 @@ import 'package:pos_mobile/presentation/providers/attendance_provider.dart';
 import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 import 'package:pos_mobile/presentation/providers/kpi_provider.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
+import 'package:pos_mobile/utils/currency.dart';
 
 /// Foto profil bulat dengan lencana kamera (layout baru, revisi owner 26 Nov).
 class ProfileAvatar extends StatelessWidget {
@@ -130,3 +131,51 @@ class ProfileSummaryCard extends ConsumerWidget {
     );
   }
 }
+
+/// Kartu "Komisi up-sell bulan ini" di Profil (revisi owner 9 Des, T4). Hanya
+/// untuk akun yang memegang kasir; tidak tampil bila server lama belum punya
+/// endpointnya atau gagal dimuat (bukan hal penting untuk menghalangi Profil).
+class UpsellCommissionCard extends ConsumerWidget {
+  const UpsellCommissionCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!canOperateShift(ref.watch(authProvider).role)) return const SizedBox.shrink();
+    final data = ref.watch(myUpsellCommissionProvider).valueOrNull;
+    if (data == null) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderLight),
+      ),
+      child: Row(
+        children: [
+          const Text('🔥', style: TextStyle(fontSize: 22)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Komisi up-sell bulan ini', style: TextStyle(fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+                Text(
+                  '${data.units} unit · periode ${_shortYmd(data.from)}–${_shortYmd(data.to)} · dibayar terpisah dari gaji',
+                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          Text(formatRupiah(data.amount), style: const TextStyle(fontWeight: FontWeight.w900, color: AppTheme.brandGreenDark, fontSize: 16)),
+        ],
+      ),
+    );
+  }
+}
+
+String _shortYmd(String ymd) {
+  final p = ymd.split('-');
+  return p.length == 3 ? '${int.tryParse(p[2]) ?? p[2]}/${int.tryParse(p[1]) ?? p[1]}' : ymd;
+}
+

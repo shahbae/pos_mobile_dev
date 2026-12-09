@@ -287,36 +287,40 @@ void main() {
     });
   });
 
-  group('Deep cleaning (langkah 5)', () {
+  // Revisi owner 9 Des (R8): hari per outlet, Shift 2 22.30–01.00, langsung
+  // Selesai tanpa ACC.
+  group('Deep cleaning (R8)', () {
     final set = DeepCleanSet.fromJson({
-      'branch_id': 1, 'branch_name': 'Outlet A',
-      'week_start': '2026-11-16T00:00:00+07:00', 'week_end': '2026-11-22', 'deadline': '2026-11-22T23:59:59+07:00',
-      'scored': false, 'total': 3, 'sent': 1, 'approved': 0,
+      'branch_id': 1, 'branch_name': 'Outlet A', 'weekday': 6, 'weekday_label': 'Sabtu',
+      'eligible': true, 'date': '2026-12-12', 'opens_at': '2026-12-12T22:30:00+07:00', 'closes_at': '2026-12-13T01:00:00+07:00',
+      'next_at': '2026-12-19T22:30:00+07:00', 'open': true, 'late': false,
+      'scored': false, 'total': 3, 'sent': 1, 'complete': false,
       'items': [
-        {'item_id': 4, 'name': 'Kulkas', 'status': 'pending', 'photo_url': null, 'uploaded_by_name': 'Rina', 'taken_at': '2026-11-17T09:00:00+07:00'},
+        {'item_id': 4, 'name': 'Kulkas', 'status': 'done', 'photo_url': null, 'uploaded_by_name': 'Rina', 'taken_at': '2026-12-12T22:40:00+07:00'},
         {'item_id': 5, 'name': 'Lantai dapur', 'status': 'missing'},
         {'item_id': 6, 'name': 'Rak topping', 'status': 'rejected', 'reject_reason': 'Foto buram'},
       ],
     });
 
-    test('set dibaca; hanya pending dan approved yang dianggap terkirim', () {
-      expect(set.weekStart, '2026-11-16');
-      expect(set.scored, isFalse);
+    test('set dibaca; done/pending/approved dianggap terkirim', () {
+      expect(set.configured, isTrue);
+      expect(set.eligible, isTrue);
       expect([for (final i in set.items) i.isSent], [true, false, false]);
       expect(const DeepCleanSet().isEmpty, isTrue);
+      expect(const DeepCleanSet().configured, isFalse);
     });
 
-    testWidgets('kartu: label belum dinilai KPI, yang terkirim tanpa tombol, ditolak boleh foto ulang', (tester) async {
+    testWidgets('kartu: tidak masuk KPI, yang terkirim tanpa tombol, kiriman lama ditolak boleh foto ulang', (tester) async {
       _phone(tester);
       final repo = _FakeKpi()..deepClean = set;
       await tester.pumpWidget(_app(const PhotoChecklistPage(), [kpiRepositoryProvider.overrideWithValue(repo)]));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.scrollUntilVisible(find.text('Deep cleaning mingguan'), 300, scrollable: find.byType(Scrollable).first);
-      expect(find.text('Belum dinilai KPI'), findsOneWidget);
+      expect(find.text('Tidak masuk KPI'), findsOneWidget);
       expect(find.textContaining('Difoto 1/3'), findsOneWidget);
       expect(find.text('Ambil foto'), findsOneWidget); // Lantai dapur; Kulkas sudah terkirim
-      expect(find.text('Foto ulang'), findsOneWidget); // Rak topping ditolak
+      expect(find.text('Foto ulang'), findsOneWidget); // Rak topping (ditolak sebelum R8)
       expect(find.text('Ditolak: Foto buram'), findsOneWidget);
     });
 
@@ -330,23 +334,47 @@ void main() {
       await tester.tap(find.text('Ambil foto'));
       await tester.pumpAndSettle();
       expect(repo.submitted, [5]);
-      // Biarkan snackbar pertama hilang; ia menutupi tombol di bawahnya.
       await tester.pump(const Duration(seconds: 6));
       await tester.pumpAndSettle();
       await _reveal(tester, find.text('Foto ulang'));
 
-      repo.submitError = KpiApiError('butir ini sudah difoto dan menunggu ACC', code: 'deep_clean_already_sent', status: 409);
+      repo.submitError = KpiApiError('butir ini sudah difoto rekan satu shift', code: 'deep_clean_already_sent', status: 409);
       await tester.tap(find.text('Foto ulang'));
       await tester.pumpAndSettle();
-      expect(find.text('Rak topping sudah difoto rekanmu minggu ini.'), findsOneWidget);
+      expect(find.textContaining('Rak topping sudah difoto rekanmu'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('master kosong: kartu menjelaskan, ceklis harian tidak terganggu', (tester) async {
+    testWidgets('bukan Shift 2 hari itu: hanya jadwal berikutnya, tanpa tombol', (tester) async {
+      _phone(tester);
+      final other = DeepCleanSet.fromJson({
+        'branch_id': 1, 'branch_name': 'Outlet A', 'weekday': 6, 'weekday_label': 'Sabtu', 'eligible': false,
+        'next_at': '2026-12-12T22:30:00+07:00', 'items': [{'item_id': 5, 'name': 'Lantai dapur', 'status': 'missing'}],
+      });
+      final repo = _FakeKpi()..deepClean = other;
+      await tester.pumpWidget(_app(const PhotoChecklistPage(), [kpiRepositoryProvider.overrideWithValue(repo)]));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Deep cleaning mingguan'), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.textContaining('Deep cleaning berikutnya: Sabtu 22.30'), findsOneWidget);
+      expect(find.text('Ambil foto'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('outlet tanpa hari deep cleaning: kartu tidak tampil, ceklis harian tidak terganggu', (tester) async {
       _phone(tester);
       await tester.pumpWidget(_app(const PhotoChecklistPage(), [kpiRepositoryProvider.overrideWithValue(_FakeKpi())]));
       await tester.pumpAndSettle();
       expect(find.text('Tidak ada ceklis foto untuk shiftmu hari ini.'), findsOneWidget);
+      expect(find.text('Deep cleaning mingguan'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('master kosong saat bertugas: kartu menjelaskan', (tester) async {
+      _phone(tester);
+      final empty = DeepCleanSet.fromJson({'branch_id': 1, 'weekday': 6, 'weekday_label': 'Sabtu', 'eligible': true, 'open': true, 'items': []});
+      final repo = _FakeKpi()..deepClean = empty;
+      await tester.pumpWidget(_app(const PhotoChecklistPage(), [kpiRepositoryProvider.overrideWithValue(repo)]));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.textContaining('Belum ada butir deep cleaning'), 300, scrollable: find.byType(Scrollable).first);
       expect(tester.takeException(), isNull);
     });

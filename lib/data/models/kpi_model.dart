@@ -545,6 +545,10 @@ class ChecklistSet {
 
   /// Sudah dinilai KPI (tanggal mulai dinilai sudah diisi owner/SPV).
   final bool judged;
+
+  /// Set ini dikerjakan yang merangkap Kasir & Penyaji: batas opening dan
+  /// jendela closing ditambah (revisi owner 8 Des, R7).
+  final bool merangkap;
   final List<ChecklistPhase> phases;
 
   const ChecklistSet({
@@ -555,6 +559,7 @@ class ChecklistSet {
     this.branchName = '',
     this.shiftName = '',
     this.judged = false,
+    this.merangkap = false,
     this.phases = const [],
   });
 
@@ -573,6 +578,7 @@ class ChecklistSet {
     shiftName: '${j['shift_name'] ?? ''}',
     duty: '${j['duty'] ?? ''}',
     judged: _bool(j['judged']),
+    merangkap: _bool(j['merangkap']),
     phases: [for (final m in _maps(j['phases'])) ChecklistPhase.fromJson(m)],
   );
 }
@@ -985,13 +991,16 @@ String kpiPeriodOf(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.mont
 
 // ------------------------------------------------ deep cleaning mingguan
 
-/// Satu butir ceklis deep cleaning minggu ini (revisi 15 Nov, poin 4).
+/// Satu butir ceklis deep cleaning (revisi owner 9 Des, R8: langsung Selesai).
 class DeepCleanItem {
   final int itemId;
   final String name;
 
-  /// `missing`, `pending`, `approved`, `rejected`.
+  /// `missing`, `done` (kiriman lama: `pending`, `approved`, `rejected`).
   final String status;
+
+  /// Dikirim sesudah jendela ditutup (01.00).
+  final bool late;
   final String? photoUrl;
   final DateTime? takenAt;
   final String? uploadedByName;
@@ -1001,20 +1010,21 @@ class DeepCleanItem {
     required this.itemId,
     required this.name,
     required this.status,
+    this.late = false,
     this.photoUrl,
     this.takenAt,
     this.uploadedByName,
     this.rejectReason = '',
   });
 
-  /// Sudah difoto dan tidak ditolak (menunggu ACC atau di-ACC): tak perlu
-  /// difoto lagi oleh siapa pun di outlet itu minggu ini.
-  bool get isSent => status == 'pending' || status == 'approved';
+  /// Sudah difoto (oleh siapa pun di shift itu): tak perlu difoto lagi.
+  bool get isSent => status == 'done' || status == 'pending' || status == 'approved';
 
   factory DeepCleanItem.fromJson(Map<String, dynamic> j) => DeepCleanItem(
     itemId: _int(j['item_id']),
     name: '${j['name'] ?? ''}',
     status: '${j['status'] ?? 'missing'}',
+    late: _bool(j['late']),
     photoUrl: _str(j['photo_url']),
     takenAt: _time(j['taken_at']),
     uploadedByName: _str(j['uploaded_by_name']),
@@ -1022,47 +1032,98 @@ class DeepCleanItem {
   );
 }
 
-/// Set deep cleaning satu outlet untuk satu minggu (Senin–Minggu), dikirim
-/// kapan saja dalam minggu itu, batas Minggu 23.59.
+/// Deep cleaning outlet (revisi owner 9 Des, R8): tiap outlet punya hari
+/// sendiri, dikerjakan Shift 2 pukul 22.30–01.00. Satu ceklis bersama untuk
+/// kasir dan penyaji Shift 2 hari itu.
 class DeepCleanSet {
   final int branchId;
   final String branchName;
-  final String weekStart;
-  final String weekEnd;
-  final DateTime? deadline;
 
-  /// `false` = belum dinilai KPI (kartu berlabel "Belum dinilai KPI").
+  /// 1 = Senin … 7 = Minggu; 0 = outlet tanpa deep cleaning.
+  final int weekday;
+  final String weekdayLabel;
+
+  /// Pengguna absen Shift 2 di hari deep cleaning dan bertugas kasir/penyaji.
+  final bool eligible;
+  final String date;
+  final DateTime? opensAt;
+  final DateTime? closesAt;
+
+  /// Jam buka deep cleaning berikutnya.
+  final DateTime? nextAt;
+  final bool open;
+  final bool late;
+
+  /// `false` = belum dinilai KPI (deep cleaning memang tidak masuk KPI).
   final bool scored;
   final int total;
   final int sent;
-  final int approved;
+  final bool complete;
   final List<DeepCleanItem> items;
 
   const DeepCleanSet({
     this.branchId = 0,
     this.branchName = '',
-    this.weekStart = '',
-    this.weekEnd = '',
-    this.deadline,
+    this.weekday = 0,
+    this.weekdayLabel = '',
+    this.eligible = false,
+    this.date = '',
+    this.opensAt,
+    this.closesAt,
+    this.nextAt,
+    this.open = false,
+    this.late = false,
     this.scored = false,
     this.total = 0,
     this.sent = 0,
-    this.approved = 0,
+    this.complete = false,
     this.items = const [],
   });
 
   bool get isEmpty => items.isEmpty;
 
+  /// Outlet ini punya hari deep cleaning.
+  bool get configured => weekday >= 1 && weekday <= 7;
+
   factory DeepCleanSet.fromJson(Map<String, dynamic> j) => DeepCleanSet(
     branchId: _int(j['branch_id']),
     branchName: '${j['branch_name'] ?? ''}',
-    weekStart: _ymd(j['week_start']),
-    weekEnd: _ymd(j['week_end']),
-    deadline: _time(j['deadline']),
+    weekday: _int(j['weekday']),
+    weekdayLabel: '${j['weekday_label'] ?? ''}',
+    eligible: _bool(j['eligible']),
+    date: _ymd(j['date']),
+    opensAt: _time(j['opens_at']),
+    closesAt: _time(j['closes_at']),
+    nextAt: _time(j['next_at']),
+    open: _bool(j['open']),
+    late: _bool(j['late']),
     scored: _bool(j['scored']),
     total: _int(j['total']),
     sent: _int(j['sent']),
-    approved: _int(j['approved']),
+    complete: _bool(j['complete']),
     items: [for (final m in _maps(j['items'])) DeepCleanItem.fromJson(m)],
   );
 }
+
+/// Komisi up-sell pengguna periode gaji berjalan (revisi owner 9 Des, T4):
+/// Rp per unit produk 🔥 yang ia jual, dibayar terpisah dari gaji.
+class MyUpsellCommission {
+  final String period;
+  final String from;
+  final String to;
+  final int units;
+  final int amount;
+  final bool transferred;
+
+  const MyUpsellCommission({this.period = '', this.from = '', this.to = '', this.units = 0, this.amount = 0, this.transferred = false});
+
+  factory MyUpsellCommission.fromJson(Map<String, dynamic> j) => MyUpsellCommission(
+    period: '${j['period'] ?? ''}',
+    from: '${j['from'] ?? ''}',
+    to: '${j['to'] ?? ''}',
+    units: _int(j['units']),
+    amount: _int(j['amount']),
+    transferred: _bool(j['transferred']),
+  );
+}
+

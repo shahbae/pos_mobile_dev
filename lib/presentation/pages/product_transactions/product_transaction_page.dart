@@ -259,9 +259,22 @@ class _ProductTransactionPageState extends ConsumerState<ProductTransactionPage>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(16),
-                                    child: _ProductThumb(imageUrl: product.imageUrl),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(16),
+                                        child: _ProductThumb(imageUrl: product.imageUrl),
+                                      ),
+                                      // Revisi owner 9 Des (T4): 🔥 = komisi
+                                      // kasir, ⭐ = poin KPI up-selling.
+                                      if (product.upsellCommission > 0 || product.isUpsell)
+                                        Positioned(
+                                          top: 6,
+                                          left: 6,
+                                          child: UpsellBadges(fire: product.upsellCommission > 0, star: product.isUpsell),
+                                        ),
+                                    ],
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -527,6 +540,27 @@ class _ProductThumb extends StatelessWidget {
       fadeOutDuration: Duration.zero,
       placeholder: (_, __) => Container(color: AppTheme.bgLight),
       errorWidget: (_, __, ___) => placeholder,
+    );
+  }
+}
+
+/// Tanda produk up-selling di kotak produk (revisi owner 9 Des, T4): 🔥 =
+/// menjualnya memberi komisi kasir, ⭐ = menambah poin KPI up-selling.
+class UpsellBadges extends StatelessWidget {
+  final bool fire;
+  final bool star;
+  const UpsellBadges({super.key, required this.fire, required this.star});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(999)),
+      child: Text(
+        [if (fire) '🔥', if (star) '⭐'].join(' '),
+        semanticsLabel: [if (fire) 'komisi up-sell', if (star) 'poin up-selling'].join(', '),
+        style: const TextStyle(fontSize: 13),
+      ),
     );
   }
 }

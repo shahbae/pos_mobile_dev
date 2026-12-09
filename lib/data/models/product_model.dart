@@ -27,6 +27,12 @@ class Product {
   /// Diisi dari web admin — POS mobile hanya menampilkannya.
   final int prepMinutes;
 
+  /// ⭐ menu up-selling: tiap unit terjual menambah poin KPI C7 kasir.
+  final bool isUpsell;
+
+  /// 🔥 komisi up-sell kasir, Rp per unit (revisi owner 9 Des, T4); 0 = tanpa.
+  final int upsellCommission;
+
   final String? createdAt;
 
   Product({
@@ -47,6 +53,8 @@ class Product {
     this.variants = const [],
     this.productReady,
     this.prepMinutes = 0,
+    this.isUpsell = false,
+    this.upsellCommission = 0,
     this.createdAt,
   });
 
@@ -86,6 +94,8 @@ class Product {
       variants: variants,
       productReady: j['product_ready'] as bool?,
       prepMinutes: (j['prep_minutes'] as num?)?.toInt() ?? 0,
+      isUpsell: j['is_upsell'] == true,
+      upsellCommission: (j['upsell_commission'] as num?)?.toInt() ?? 0,
       createdAt: j['created_at'],
     );
   }
@@ -116,6 +126,8 @@ class Product {
         ],
         productReady: productReady,
         prepMinutes: prepMinutes,
+        isUpsell: isUpsell,
+        upsellCommission: upsellCommission,
         createdAt: createdAt,
       );
 

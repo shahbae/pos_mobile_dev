@@ -27,6 +27,11 @@ final myChecklistProvider = FutureProvider<List<ChecklistSet>>((ref) {
 
 /// Deep cleaning outlet minggu ini. Terpisah dari [myChecklistProvider]: galatnya
 /// (mis. belum ada jadwal) tidak boleh menjatuhkan ceklis foto harian.
+/// Komisi up-sell bulan ini (T4), untuk kartu di Profil.
+final myUpsellCommissionProvider = FutureProvider.autoDispose<MyUpsellCommission>((ref) {
+  return ref.watch(kpiRepositoryProvider).myUpsellCommission();
+});
+
 final myDeepCleanProvider = FutureProvider.autoDispose<DeepCleanSet>((ref) {
   return ref.watch(kpiRepositoryProvider).myDeepClean();
 });
