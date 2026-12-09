@@ -505,9 +505,25 @@ class _Content extends ConsumerWidget {
         const SizedBox(height: 16),
         const _ActionButton(label: 'Absen Masuk', icon: Icons.login, onPressed: null),
       ]);
+    } else if (!day.hasAttendance && mustCheckInToOpenShift(auth.held)) {
+      // Revisi owner 8 Des (P7): tanpa jadwal = tidak bisa absen, untuk semua
+      // kecuali owner. Cermin ErrNoScheduleToday di server.
+      final missed = day.shifts.isNotEmpty;
+      children.addAll([
+        // Tanpa cabang: spanduk di atas sudah menjelaskan hal yang sama.
+        if (!noBranch) _InfoBanner(
+          icon: Icons.event_busy_outlined,
+          text: missed
+              ? 'Shift di jadwal hari ini sudah lewat tanpa absen. Hubungi leader/SPV '
+                  'bila jadwalnya keliru.'
+              : 'Belum ada jadwal hari ini. Minta leader/SPV mengisi jadwal.',
+          warning: true,
+        ),
+        const SizedBox(height: 16),
+        const _ActionButton(label: 'Absen Masuk', icon: Icons.login, onPressed: null),
+      ]);
     } else if (!day.hasAttendance) {
-      // Tanpa jadwal hari ini (atau shiftnya sudah lewat): memilih shift
-      // seperti dulu. Di cabang yang wajib jadwal, server yang menolaknya.
+      // Owner tanpa jadwal: memilih shift seperti dulu.
       final missed = day.shifts.isNotEmpty;
       children.addAll([
         if (!noBranch)

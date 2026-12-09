@@ -377,8 +377,17 @@ void main() {
       expect(btn.onPressed, isNull);
     });
 
-    testWidgets('tanpa jadwal: memilih shift seperti dulu', (tester) async {
+    // Revisi owner 8 Des (P7): tanpa jadwal tidak bisa absen, kecuali owner.
+    testWidgets('tanpa jadwal: ditolak, minta leader/SPV mengisi jadwal', (tester) async {
       await tester.pumpWidget(_page(_day()));
+      await tester.pumpAndSettle();
+      expect(find.text('Belum ada jadwal hari ini. Minta leader/SPV mengisi jadwal.'), findsOneWidget);
+      expect(find.text('Shift 1 (Pagi)'), findsNothing);
+      expect(_button(tester, 'Absen Masuk').onPressed, isNull);
+    });
+
+    testWidgets('owner tanpa jadwal: memilih shift seperti dulu', (tester) async {
+      await tester.pumpWidget(_page(_day(), auth: _auth(['owner'])));
       await tester.pumpAndSettle();
       expect(find.text('Shift 1 (Pagi)'), findsOneWidget);
       expect(find.text('Shift 2 (Sore)'), findsOneWidget);

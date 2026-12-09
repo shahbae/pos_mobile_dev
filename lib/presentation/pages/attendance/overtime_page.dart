@@ -252,7 +252,8 @@ class OvertimeCard extends StatelessWidget {
             Text(
               [
                 'Masuk ulang ${_clock.format(ot.checkInAt!.toLocal())}',
-                if (ot.checkOutAt != null) 'pulang ${_clock.format(ot.checkOutAt!.toLocal())}',
+                if (ot.checkOutAt != null)
+                    'pulang ${_clock.format(ot.checkOutAt!.toLocal())}${ot.checkOutAuto ? ' (ditutup otomatis)' : ''}',
                 if (ot.isCompleted) '${ot.hours} jam dibayar',
               ].join(' · '),
               style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),

@@ -16,7 +16,7 @@ const kNoBranchAssignedMsg =
 /// Kasir/karyawan tanpa cabang di token (Tahap 1 SDM): cabangnya mengikuti
 /// jadwal hari ini, dan hari ini ia tidak terjadwal di outlet mana pun.
 const kNoScheduleTodayMsg =
-    'Belum ada jadwal hari ini. Minta leader mengisi jadwalmu, lalu tekan Muat ulang.';
+    'Belum ada jadwal hari ini. Minta leader/SPV mengisi jadwal, lalu tekan Muat ulang.';
 
 class AttendanceRepository {
   final ApiService api;

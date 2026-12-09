@@ -22,6 +22,10 @@ class ScheduledOvertime {
   final int? minutes;
   final int hours;
 
+  /// Ditutup sistem di jam selesai lembur karena lupa menekan Pulang lembur
+  /// (revisi owner 8 Des, P4).
+  final bool checkOutAuto;
+
   const ScheduledOvertime({
     required this.id,
     required this.date,
@@ -38,6 +42,7 @@ class ScheduledOvertime {
     this.windowEnd,
     this.minutes,
     this.hours = 0,
+    this.checkOutAuto = false,
   });
 
   bool get isScheduled => status == 'scheduled';
@@ -72,6 +77,7 @@ class ScheduledOvertime {
       windowEnd: t(j['window_end']),
       minutes: n(j['minutes']),
       hours: n(j['hours']) ?? 0,
+      checkOutAuto: j['check_out_auto'] == true,
     );
   }
 }

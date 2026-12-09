@@ -170,9 +170,10 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
                                       onAdvance: webHandover
                                           ? () => showPickupCompleteSheet(context, order)
                                           : () => notifier.advance(order),
-                                      // Ditinggal: tugas kasir (revisi 21 Nov).
-                                      // Pesanan web memakai Tidak diambil.
-                                      onSkip: cashier && !web
+                                      // Ditinggal: tugas kasir (revisi 21 Nov),
+                                      // hanya untuk pesanan Siap (revisi 8 Des,
+                                      // P2). Pesanan web memakai Tidak diambil.
+                                      onSkip: cashier && !web && order.status == kitchenStatusReady
                                           ? () => notifier.setStatus(order, kitchenStatusSkipped)
                                           : null,
                                       onNoShow: cashier && web && order.noShowDue(DateTime.now())
