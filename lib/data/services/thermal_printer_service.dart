@@ -84,12 +84,18 @@ class ThermalPrinterService {
   ///
   /// [openDrawer] mengirim perintah kick laci kas (ESC p) di awal cetak.
   /// Hanya berfungsi bila laci dicolok ke port RJ11/RJ12 printer.
+  ///
+  /// [banner] dicetak besar di atas nota, [bannerLines] di bawahnya — dipakai
+  /// nota pesanan Web Pickup ("WEB PICKUP P012", nama, jam ambil; revisi owner
+  /// 9 Des W11) supaya tidak tertukar dengan pesanan kasir.
   Future<bool> printReceipt(
     Receipt receipt, {
     PaperSize paperSize = PaperSize.mm58,
     bool openDrawer = false,
     PosDrawer drawerPin = PosDrawer.pin2,
     bool hasCutter = false,
+    String? banner,
+    List<String> bannerLines = const [],
   }) async {
     final bytes = await _buildBytes(
       receipt,
@@ -97,6 +103,8 @@ class ThermalPrinterService {
       openDrawer: openDrawer,
       drawerPin: drawerPin,
       hasCutter: hasCutter,
+      banner: banner,
+      bannerLines: bannerLines,
     );
     return PrintBluetoothThermal.writeBytes(bytes);
   }
@@ -135,6 +143,8 @@ class ThermalPrinterService {
     bool openDrawer = false,
     PosDrawer drawerPin = PosDrawer.pin2,
     bool hasCutter = false,
+    String? banner,
+    List<String> bannerLines = const [],
   }) async {
     final profile = await CapabilityProfile.load();
     final g = Generator(paperSize, profile);
@@ -162,6 +172,19 @@ class ThermalPrinterService {
       );
     }
     bytes += g.hr(ch: '=');
+
+    // Penanda pesanan web (W11): besar, di atas segalanya.
+    if (banner != null && banner.isNotEmpty) {
+      bytes += g.text(
+        banner,
+        styles: const PosStyles(align: PosAlign.center, bold: true, height: PosTextSize.size2, width: PosTextSize.size2),
+      );
+      for (final line in bannerLines) {
+        if (line.trim().isEmpty) continue;
+        bytes += g.text(line, styles: const PosStyles(align: PosAlign.center, bold: true));
+      }
+      bytes += g.hr(ch: '=');
+    }
 
     // Nomor antrean — dicetak paling atas dan besar, karena inilah satu-satunya
     // angka yang dibaca pelanggan dari jauh saat namanya dipanggil. Dilewati

@@ -206,15 +206,18 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
 
   /// Pindahkan pesanan ke status berikutnya. Optimistic: layar berubah dulu,
   /// event SSE yang mengonfirmasi. Kalau request gagal, dikembalikan.
-  Future<void> advance(KitchenOrder order) async {
+  /// true bila server menerima perubahannya.
+  Future<bool> advance(KitchenOrder order) async {
     final target = nextKitchenStatus(order.status);
-    if (target == null) return;
-    await setStatus(order, target);
+    if (target == null) return false;
+    return setStatus(order, target);
   }
 
-  Future<void> setStatus(KitchenOrder order, String status) async {
+  /// true bila server menerima perubahannya (dipakai cetak otomatis nota web
+  /// saat Siap, W11).
+  Future<bool> setStatus(KitchenOrder order, String status) async {
     // `closed` hanya lahir dari tutup shift; BE menolaknya dengan 400.
-    if (status == kitchenStatusClosed) return;
+    if (status == kitchenStatusClosed) return false;
 
     final before = state.orders;
     final beforeSkipped = state.skipped;
@@ -232,9 +235,11 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
 
     try {
       await _repo.updateStatus(order.id, status);
+      return true;
     } catch (e) {
-      if (_disposed) return;
+      if (_disposed) return false;
       state = state.copyWith(orders: before, skipped: beforeSkipped, error: e.toString());
+      return false;
     }
   }
 

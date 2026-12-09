@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_mobile/core/auth/role_access.dart';
 import 'package:pos_mobile/data/models/dashboard_operational_model.dart';
 import 'package:pos_mobile/data/models/sop_model.dart';
+import 'package:pos_mobile/data/models/kitchen_order_model.dart';
 import 'package:pos_mobile/presentation/pages/dashboard/tabs/home_tab.dart';
+import 'package:pos_mobile/presentation/providers/pickup_print_provider.dart';
 
 DashboardOperationalChartPoint _pt(DateTime t, {int tx = 0, String rev = '0'}) =>
     DashboardOperationalChartPoint.fromJson({
@@ -56,6 +58,25 @@ void main() {
       expect(trimChartPoints(pts, day), isEmpty);
       final short = [for (var i = 0; i < 8; i++) _pt(day.add(Duration(hours: 3 * i)))];
       expect(trimChartPoints(short, day).length, 8);
+    });
+  });
+
+  group('W11 nota web', () {
+    test('kepala WEB PICKUP P012 + nama + jam ambil', () {
+      final o = KitchenOrder.fromJson({
+        'id': 9,
+        'branch_id': 1,
+        'invoice_no': 'INV-1',
+        'status': 'preparing',
+        'source': 'web_pickup',
+        'customer_name': 'Budi',
+        'items': [],
+        'pickup': {'id': 3, 'order_no': 'P012', 'customer_name': 'Budi', 'pickup_at': '2026-12-09T12:30:00+07:00'},
+      });
+      expect(webPickupBanner(o), 'WEB PICKUP P012');
+      final lines = webPickupBannerLines(o);
+      expect(lines.first, 'Budi');
+      expect(lines.last, startsWith('Ambil '));
     });
   });
 }
