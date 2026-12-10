@@ -239,7 +239,7 @@ class OvertimeCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Text('Lembur ${ot.hoursLabel}',
+          Text('${ot.standby ? 'Siaga' : 'Lembur'} ${ot.hoursLabel}',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
           Text(
             ot.crossLocation ? 'Di ${ot.location.name} (bantuan dari ${ot.home.name})' : 'Di ${ot.location.name}',
@@ -259,7 +259,25 @@ class OvertimeCard extends StatelessWidget {
               style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
             ),
           ],
-          if (ot.isScheduled && ot.date.compareTo(today) <= 0) ...[
+          // Siaga (T3): tunggu panggilan SPV; tidak dipanggil = tidak dibayar.
+          if (ot.waitingCall && ot.date.compareTo(today) <= 0) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: const ValueKey('standby-waiting'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: const Color(0xFFFFF7ED), borderRadius: BorderRadius.circular(10)),
+              child: const Text(
+                'Siaga: tunggu panggilan SPV. Begitu dipanggil, HP berbunyi dan tombol masuk ulang terbuka. Tidak dipanggil = tidak dibayar.',
+                style: TextStyle(fontSize: 12.5, color: Color(0xFF9A3412)),
+              ),
+            ),
+          ] else if (ot.isScheduled && ot.date.compareTo(today) <= 0) ...[
+            if (ot.standby && ot.calledAt != null) ...[
+              const SizedBox(height: 6),
+              Text('Dipanggil ${_clock.format(ot.calledAt!.toLocal())} — datang dan absen masuk sekarang.',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFFEA580C))),
+            ],
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
@@ -310,7 +328,7 @@ class OvertimeEntryCard extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(first.isActive ? 'Sedang lembur' : 'Ada jadwal lembur',
+                  Text(first.isActive ? 'Sedang lembur' : first.waitingCall ? 'Siaga lembur' : 'Ada jadwal lembur',
                       style: const TextStyle(fontWeight: FontWeight.w900, color: AppTheme.textPrimary)),
                   Text('${first.hoursLabel} di ${first.location.name}'
                       '${pending.length > 1 ? ' · +${pending.length - 1} lagi' : ''}',
