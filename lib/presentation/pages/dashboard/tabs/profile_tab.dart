@@ -21,9 +21,10 @@ class ProfileTab extends ConsumerWidget {
         ref.invalidate(myProfileProvider);
         ref.invalidate(myAllowanceProvider);
         ref.invalidate(myKpiProvider);
+        ref.invalidate(myUpsellCommissionProvider);
       },
       child: MenuList(
-        header: const [ProfileSummaryCard()],
+        header: const [ProfileSummaryCard(), UpsellCommissionCard()],
         keys: profileMenu(ref.watch(menuAccessProvider)),
       ),
     );

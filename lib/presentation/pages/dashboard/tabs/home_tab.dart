@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -11,15 +13,42 @@ import 'package:pos_mobile/presentation/providers/kpi_provider.dart';
 import 'package:pos_mobile/presentation/widgets/branch_switch_sheet.dart';
 import 'package:pos_mobile/presentation/widgets/photo_checklist_card.dart';
 import 'package:pos_mobile/presentation/widgets/live_session_card.dart';
+import 'package:pos_mobile/presentation/widgets/courier_notice_card.dart';
 import 'package:pos_mobile/presentation/pages/kpi/directives_page.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 import 'package:pos_mobile/utils/currency.dart';
 
-class HomeTab extends ConsumerWidget {
+class HomeTab extends ConsumerStatefulWidget {
   const HomeTab({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends ConsumerState<HomeTab> {
+  /// Grafik Hari Ini dimuat ulang tiap menit selama Beranda terbuka (revisi
+  /// owner 8 Des, P8). Hanya saat Beranda di depan dan app tidak di latar.
+  Timer? _refresh;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (!mounted) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      if (ModalRoute.of(context)?.isCurrent == false) return;
+      ref.invalidate(dashboardProvider);
+    });
+  }
+
+  @override
+  void dispose() {
+    _refresh?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // Dashboard adaptif per-role (GET /dashboard, revisi BE 2026-06-29).
     final dashboardAsync = ref.watch(dashboardProvider);
 
@@ -32,6 +61,7 @@ class HomeTab extends ConsumerWidget {
             if (canUsePhotoChecklist(ref.read(authProvider).held)) ref.invalidate(myChecklistProvider);
             if (canDoLive(ref.read(authProvider).held)) ref.invalidate(myLiveSessionsProvider);
             if (canSeeDirectives(ref.read(authProvider).held)) ref.invalidate(myDirectivesProvider);
+            if (canSeeCourierNotice(ref.read(authProvider).held)) ref.invalidate(courierNoticeProvider);
           },
           child: Center(
             child: ConstrainedBox(
@@ -48,6 +78,8 @@ class HomeTab extends ConsumerWidget {
                   const LiveSessionCard(),
                   // Arahan SPV yang belum dikerjakan (leader, SPV-A2).
                   const DirectivesCard(),
+                  // Besok semua kurir libur → ajukan pick up (leader, T2).
+                  const CourierNoticeCard(),
                   dashboardAsync.when(
                     data: (data) => _DashboardSections(data: data),
                     loading: () => const _DashboardSkeleton(),
@@ -182,6 +214,34 @@ class _DashboardSections extends ConsumerWidget {
   }
 }
 
+/// Label interval grafik dari server.
+String chartIntervalLabel(String? interval) {
+  switch (interval) {
+    case '15min':
+      return 'per 15 menit';
+    case 'hour':
+      return 'per jam';
+    case '3hour':
+      return 'per 3 jam';
+  }
+  return (interval ?? '').toString();
+}
+
+/// Grafik per 15 menit (P8) berisi 96 titik sehari. Yang digambar hanya dari
+/// satu titik sebelum penjualan pertama sampai titik yang sedang berjalan,
+/// supaya jam kosong tengah malam tidak memipihkan garisnya. Tanpa penjualan
+/// sama sekali = daftar asli (kartu kosong tetap tampil seperti dulu).
+List<DashboardOperationalChartPoint> trimChartPoints(List<DashboardOperationalChartPoint> points, DateTime now) {
+  if (points.length <= 24) return points;
+  final first = points.indexWhere((p) => p.revenueTotalNum != 0 || p.transactionsTotal > 0);
+  if (first < 0) return const [];
+  var last = points.lastIndexWhere((p) => !p.time.isAfter(now));
+  final lastSale = points.lastIndexWhere((p) => p.revenueTotalNum != 0 || p.transactionsTotal > 0);
+  if (last < lastSale) last = lastSale;
+  final start = first > 0 ? first - 1 : 0;
+  return points.sublist(start, last + 1);
+}
+
 class _RevenueChartCard extends StatelessWidget {
   final String title;
   final DashboardOperationalChart? chart;
@@ -195,7 +255,7 @@ class _RevenueChartCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final points = chart?.points ?? const <DashboardOperationalChartPoint>[];
+    final points = trimChartPoints(chart?.points ?? const <DashboardOperationalChartPoint>[], DateTime.now());
     if (points.isEmpty) {
       return Container(
         width: double.infinity,
@@ -253,7 +313,7 @@ class _RevenueChartCard extends StatelessWidget {
     }
     if (maxValue <= 0) maxValue = 1;
 
-    final intervalText = (chart?.interval ?? '').toString();
+    final intervalText = chartIntervalLabel(chart?.interval);
     final primaryText = (primaryTransactionType ?? '').isEmpty
         ? null
         : primaryTransactionType!.toUpperCase();
@@ -1041,8 +1101,8 @@ class _HeadCell extends StatelessWidget {
 class _ShiftCard extends StatelessWidget {
   final DashboardShift shift;
 
-  /// Kas Seharusnya & Selisih hanya untuk leader ke atas dan finance (revisi
-  /// owner 21 Nov 2026, tutup shift buta).
+  /// Selisih hanya untuk leader ke atas dan finance (revisi owner 21 Nov
+  /// 2026, tutup shift buta). Kas Seharusnya tidak tampil lagi (8 Des, P1).
   final bool showExpected;
   const _ShiftCard({required this.shift, required this.showExpected});
 
@@ -1060,7 +1120,7 @@ class _ShiftCard extends StatelessWidget {
           _lineRow('Modal Awal', formatRupiah(shift.openingCash)),
           _lineRow('Cash', formatRupiah(shift.cashSales)),
           _lineRow('Pengeluaran', '- ${formatRupiah(shift.totalExpense)}'),
-          if (showExpected) _lineRow('Kas Seharusnya', formatRupiah(shift.expectedCash)),
+          // Kas Seharusnya dibuang untuk semua role (revisi owner 8 Des, P1).
           // Metode cash sudah ditampilkan sebagai baris "Cash" di atas
           // (cash_sales), jadi di rincian pembayaran cukup metode non-cash.
           ...shift.payments

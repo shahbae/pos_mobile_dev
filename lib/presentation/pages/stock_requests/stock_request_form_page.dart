@@ -62,12 +62,16 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
   late DateTime _neededBy;
   bool _neededByTouched = false;
 
+  /// Antar (delivery, bawaan) atau Pick up — revisi 8 Des T1.
+  late String _fulfillment;
+
   bool get _isEdit => widget.existing != null;
 
   @override
   void initState() {
     super.initState();
     _noteCtrl.text = widget.existing?.note ?? '';
+    _fulfillment = widget.existing?.fulfillment ?? 'delivery';
     final old = widget.existing?.neededBy;
     _neededBy = (old == null ? null : DateTime.tryParse(old)?.toLocal()) ?? defaultNeededBy(DateTime.now());
     // Permintaan lama tanpa tenggat: tenggat bawaan ikut dikirim saat disimpan.
@@ -149,7 +153,8 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
       context,
       title: _isEdit ? 'Simpan perubahan permintaan?' : 'Kirim permintaan ke gudang?',
       message: '${items.length} jenis barang akan diajukan ke gudang, '
-          'dibutuhkan paling lambat ${_neededByLabel(_neededBy)}.',
+          'dibutuhkan paling lambat ${_neededByLabel(_neededBy)}. '
+          '${_fulfillment == 'pickup' ? 'Barang diambil sendiri ke gudang (pick up).' : 'Barang diantar kurir gudang.'}',
       confirmLabel: 'Ya, kirim',
     );
     if (!yakin || !mounted) return;
@@ -162,10 +167,12 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
           id: widget.existing!.id,
           note: _noteCtrl.text.trim(),
           neededBy: sendNeededBy ? _neededBy : null,
+          fulfillment: _fulfillment,
           items: items,
         );
       } else {
-        await repo.createRequest(note: _noteCtrl.text.trim(), neededBy: _neededBy, items: items);
+        await repo.createRequest(
+            note: _noteCtrl.text.trim(), neededBy: _neededBy, fulfillment: _fulfillment, items: items);
       }
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -258,6 +265,8 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
                             ],
                           ],
                           const SizedBox(height: 8),
+                          _fulfillmentField(),
+                          const SizedBox(height: 10),
                           _neededByField(),
                           const SizedBox(height: 10),
                           _noteField(),
@@ -434,6 +443,75 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
     );
     if (time == null || !mounted) return;
     _setNeededBy(DateTime(date.year, date.month, date.day, time.hour, time.minute));
+  }
+
+  /// Antar / Pick up (revisi 8 Des T1). Pick up: orang outlet mengambil sendiri
+  /// ke gudang, produksi menekan "Sudah diambil", lalu outlet menerima seperti
+  /// kiriman biasa (dengan foto).
+  Widget _fulfillmentField() {
+    Widget option(String value, IconData icon, String title, String hint) {
+      final selected = _fulfillment == value;
+      return Expanded(
+        child: InkWell(
+          key: ValueKey('fulfillment-$value'),
+          onTap: _saving ? null : () => setState(() => _fulfillment = value),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: selected ? AppTheme.brandBlue.withValues(alpha: 0.08) : AppTheme.bgLight,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: selected ? AppTheme.brandBlue : AppTheme.borderLight, width: selected ? 1.6 : 1),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(icon, size: 20, color: selected ? AppTheme.brandBlue : AppTheme.textSecondary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(title,
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14,
+                              color: selected ? AppTheme.brandBlue : AppTheme.textPrimary)),
+                    ),
+                    if (selected) const Icon(Icons.check_circle, size: 18, color: AppTheme.brandBlue),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(hint, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderLight),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Cara ambil barang',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppTheme.textPrimary)),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              option('delivery', Icons.local_shipping_outlined, 'Antar', 'Diantar kurir gudang'),
+              const SizedBox(width: 10),
+              option('pickup', Icons.directions_walk, 'Pick up', 'Diambil sendiri ke gudang'),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   /// Tenggat permintaan (Tahap 7, PRD-A2): gudang dinilai tepat waktu bila

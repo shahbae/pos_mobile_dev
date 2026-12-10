@@ -22,6 +22,7 @@ import 'package:pos_mobile/presentation/providers/branch_scope.dart';
 import 'package:pos_mobile/presentation/widgets/confirm_dialog.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 import 'package:pos_mobile/presentation/pages/stock_audits/daily_audit_gate.dart';
+import 'package:pos_mobile/presentation/pages/kpi/photo_checklist_page.dart';
 
 final _clock = DateFormat('HH.mm', 'id_ID');
 
@@ -353,6 +354,9 @@ class _AttendancePageState extends ConsumerState<AttendancePage> {
       if (e is DailyAuditRequired && mounted) {
         await showDailyAuditRequired(context, ref, missing: e.missing);
       }
+      if (e is DeepCleanRequired && mounted) {
+        await _showDeepCleanRequired(e);
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -360,6 +364,34 @@ class _AttendancePageState extends ConsumerState<AttendancePage> {
           _progress = '';
         });
       }
+    }
+  }
+
+  /// Absen pulang ditahan ceklis deep cleaning (R8): tunjukkan butir yang
+  /// kurang dan jalan ke Ceklis Foto.
+  Future<void> _showDeepCleanRequired(DeepCleanRequired e) async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Deep cleaning belum lengkap'),
+        content: Text([
+          'Absen pulang Shift 2 malam ini menunggu ceklis deep cleaning terkirim semua.',
+          if (e.missing.isNotEmpty) 'Belum difoto: ${e.missing.join(', ')}.',
+        ].join('\n\n')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Nanti')),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.brandBlue, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.photo_camera_outlined),
+            label: const Text('Buka Ceklis Foto'),
+          ),
+        ],
+      ),
+    );
+    if (go == true && mounted) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const PhotoChecklistPage()));
     }
   }
 
@@ -505,9 +537,25 @@ class _Content extends ConsumerWidget {
         const SizedBox(height: 16),
         const _ActionButton(label: 'Absen Masuk', icon: Icons.login, onPressed: null),
       ]);
+    } else if (!day.hasAttendance && mustCheckInToOpenShift(auth.held)) {
+      // Revisi owner 8 Des (P7): tanpa jadwal = tidak bisa absen, untuk semua
+      // kecuali owner. Cermin ErrNoScheduleToday di server.
+      final missed = day.shifts.isNotEmpty;
+      children.addAll([
+        // Tanpa cabang: spanduk di atas sudah menjelaskan hal yang sama.
+        if (!noBranch) _InfoBanner(
+          icon: Icons.event_busy_outlined,
+          text: missed
+              ? 'Shift di jadwal hari ini sudah lewat tanpa absen. Hubungi leader/SPV '
+                  'bila jadwalnya keliru.'
+              : 'Belum ada jadwal hari ini. Minta leader/SPV mengisi jadwal.',
+          warning: true,
+        ),
+        const SizedBox(height: 16),
+        const _ActionButton(label: 'Absen Masuk', icon: Icons.login, onPressed: null),
+      ]);
     } else if (!day.hasAttendance) {
-      // Tanpa jadwal hari ini (atau shiftnya sudah lewat): memilih shift
-      // seperti dulu. Di cabang yang wajib jadwal, server yang menolaknya.
+      // Owner tanpa jadwal: memilih shift seperti dulu.
       final missed = day.shifts.isNotEmpty;
       children.addAll([
         if (!noBranch)

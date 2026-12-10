@@ -18,10 +18,16 @@ class Shipment {
   /// `shipped` | `received` | `rejected` | `cancelled`.
   final String status;
 
-  // Tidak ada data kurir: kolomnya sudah dibuang dari surat jalan di BE, jadi
-  // tidak ada yang bisa dibaca maupun ditampilkan. `shipperName` di bawah
-  // sudah menjawab "siapa yang melepas barangnya".
+  /// `shipperName` = siapa yang melepas barangnya dari gudang.
   final String? shipperName;
+
+  /// Revisi 8 Des (T2, T1, R3): kurir pengantar, pick up (outlet mengambil
+  /// sendiri), foto barang saat berangkat (kurir) dan saat diterima (outlet,
+  /// wajib sebelum Terima). Foto hanya terisi dari endpoint detail.
+  final String? courierName;
+  final bool pickup;
+  final String? shipPhotoUrl;
+  final String? receivePhotoUrl;
   final String? shippedAt;
   final String? receivedAt;
   final String? rejectedReason;
@@ -47,6 +53,10 @@ class Shipment {
     required this.stockRequestId,
     required this.status,
     this.shipperName,
+    this.courierName,
+    this.pickup = false,
+    this.shipPhotoUrl,
+    this.receivePhotoUrl,
     this.shippedAt,
     this.receivedAt,
     this.rejectedReason,
@@ -91,6 +101,10 @@ class Shipment {
       stockRequestId: _toInt(j['stock_request_id']),
       status: j['status']?.toString() ?? 'shipped',
       shipperName: _nestedName(j['shipper']),
+      courierName: _nestedName(j['courier']),
+      pickup: j['pickup'] == true,
+      shipPhotoUrl: _nonEmpty(j['ship_photo_url']),
+      receivePhotoUrl: _nonEmpty(j['receive_photo_url']),
       shippedAt: j['shipped_at']?.toString(),
       receivedAt: j['received_at']?.toString(),
       rejectedReason: j['rejected_reason']?.toString(),
@@ -210,6 +224,11 @@ class ShipmentLine {
       receiveDiffStatus: j['receive_diff_status']?.toString() ?? '',
     );
   }
+}
+
+String? _nonEmpty(dynamic v) {
+  final s = v?.toString().trim() ?? '';
+  return s.isEmpty ? null : s;
 }
 
 String? _nestedName(dynamic v) {

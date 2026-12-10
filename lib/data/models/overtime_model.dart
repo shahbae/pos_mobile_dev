@@ -22,6 +22,15 @@ class ScheduledOvertime {
   final int? minutes;
   final int hours;
 
+  /// Ditutup sistem di jam selesai lembur karena lupa menekan Pulang lembur
+  /// (revisi owner 8 Des, P4).
+  final bool checkOutAuto;
+
+  /// Lembur Siaga (revisi owner 8 Des T3): bersiap di rumah; absen masuk baru
+  /// terbuka sesudah SPV menekan Panggil ([calledAt]).
+  final bool standby;
+  final DateTime? calledAt;
+
   const ScheduledOvertime({
     required this.id,
     required this.date,
@@ -38,7 +47,13 @@ class ScheduledOvertime {
     this.windowEnd,
     this.minutes,
     this.hours = 0,
+    this.checkOutAuto = false,
+    this.standby = false,
+    this.calledAt,
   });
+
+  /// Siaga yang belum dipanggil: tombol masuk ulang belum boleh ditekan.
+  bool get waitingCall => standby && isScheduled && calledAt == null;
 
   bool get isScheduled => status == 'scheduled';
   bool get isActive => status == 'active';
@@ -49,6 +64,8 @@ class ScheduledOvertime {
   String get statusLabel => switch (status) {
         'active' => 'Sedang lembur',
         'completed' => 'Selesai',
+        _ when waitingCall => 'Siaga',
+        _ when standby => 'Dipanggil',
         _ => 'Terjadwal',
       };
 
@@ -72,6 +89,9 @@ class ScheduledOvertime {
       windowEnd: t(j['window_end']),
       minutes: n(j['minutes']),
       hours: n(j['hours']) ?? 0,
+      checkOutAuto: j['check_out_auto'] == true,
+      standby: j['standby'] == true,
+      calledAt: t(j['called_at']),
     );
   }
 }

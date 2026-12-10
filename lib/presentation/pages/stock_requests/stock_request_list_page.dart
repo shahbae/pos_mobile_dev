@@ -140,7 +140,9 @@ class _RequestCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Permintaan #${request.id}',
+                  Text(
+                      'Permintaan #${request.id}'
+                      '${request.isPickup ? ' · Pick up' : ''}',
                       style: const TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 15,

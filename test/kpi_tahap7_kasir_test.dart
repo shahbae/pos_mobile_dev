@@ -57,6 +57,10 @@ Finder _page() => find.byType(Scrollable).first;
 class _FakeShipments implements ShipmentRepository {
   List<ReceiveLineInput>? damage;
   int? revision;
+  Uint8List? receivePhoto;
+
+  @override
+  Future<void> uploadReceivePhoto(int id, Uint8List bytes) async => receivePhoto = bytes;
 
   @override
   Future<void> receive(int id, {int? revision, List<ReceiveLineInput> lines = const []}) async {
@@ -95,7 +99,8 @@ class _FakeRequests implements StockRequestRepository {
   DateTime? neededBy;
 
   @override
-  Future<StockRequest> createRequest({String? note, DateTime? neededBy, required List<Map<String, dynamic>> items}) async {
+  Future<StockRequest> createRequest(
+      {String? note, DateTime? neededBy, String? fulfillment, required List<Map<String, dynamic>> items}) async {
     this.neededBy = neededBy;
     return StockRequest(id: 1, branchId: 12, requestedBy: 5, status: 'submitted');
   }
@@ -288,6 +293,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Dikirim 6 botol (6.000 ml)'), findsOneWidget);
+      // Revisi 8 Des R3: foto barang diterima wajib.
+      await tester.tap(find.text('Ambil foto'));
+      await tester.pumpAndSettle();
       // Revisi KPI 11 Nov: jumlah diterima wajib diketik tiap barang.
       await tester.enterText(find.widgetWithText(TextField, 'Jumlah diterima').at(0), '6');
       await tester.enterText(find.widgetWithText(TextField, 'Jumlah diterima').at(1), '5000');
@@ -302,7 +310,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('ambil foto'), findsOneWidget);
       expect(repo.damage, isNull, reason: 'belum terkirim tanpa foto');
+      // Snackbar menutupi tombol foto di bawah (kartu foto terima menambah tinggi).
+      ScaffoldMessenger.of(tester.element(find.byType(ShipmentReceivePage))).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.text('Foto barang yang rusak (wajib)'));
       await tester.tap(find.text('Foto barang yang rusak (wajib)'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Terima Kiriman'));
@@ -312,6 +324,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repo.revision, 2);
+      expect(repo.receivePhoto?.length, _png.length);
       final d = repo.damage!.single;
       expect([d.line.id, d.damagedBase, d.expiredBase, d.photo?.length], [31, 2000, 0, _png.length]);
       expect(popped, isTrue);

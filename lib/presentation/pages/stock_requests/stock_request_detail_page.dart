@@ -148,6 +148,7 @@ class _StockRequestDetailPageState
             _kv('Diajukan oleh', req.requesterName!),
           if (req.createdAt != null)
             _kv('Tanggal', fmtRequestDate(req.createdAt!)),
+          _kv('Cara ambil', req.isPickup ? 'Pick up (diambil sendiri)' : 'Diantar kurir'),
           if (req.neededBy != null)
             _kv('Dibutuhkan', fmtRequestDate(req.neededBy!)),
           if (req.approvedAt != null)

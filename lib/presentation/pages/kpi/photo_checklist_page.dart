@@ -14,12 +14,14 @@ final _day = DateFormat('EEEE d MMM', 'id_ID');
 
 const checklistStatusLabels = {
   'missing': 'Belum',
+  'done': 'Selesai',
   'pending': 'Menunggu ACC',
   'approved': 'Di-ACC',
   'rejected': 'Ditolak',
 };
 
 Color checklistStatusColor(String status) => switch (status) {
+  'done' => const Color(0xFF15803D),
   'pending' => const Color(0xFFD97706),
   'approved' => const Color(0xFF15803D),
   'rejected' => AppTheme.danger,
@@ -55,7 +57,7 @@ class _PhotoChecklistPageState extends ConsumerState<PhotoChecklistPage> {
     } on KpiApiError catch (e) {
       // Rekan di outlet yang sama sudah memfoto butir ini: itu bukan galat.
       final dup = e.code == 'deep_clean_already_sent' || e.code == 'deep_clean_approved';
-      _snack(dup ? '${i.name} sudah difoto rekanmu minggu ini.' : e.message, error: !dup);
+      _snack(dup ? '${i.name} sudah difoto rekanmu di shift ini.' : e.message, error: !dup);
     } catch (e) {
       _snack('$e', error: true);
     } finally {
@@ -198,65 +200,96 @@ class _DeepCleanCard extends ConsumerWidget {
           ],
         ),
       ),
-      data: (set) => SdmCard(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Deep cleaning mingguan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppTheme.textPrimary)),
-            const SizedBox(height: 2),
-            Text(
-              [
-                set.branchName,
-                if (set.weekStart.isNotEmpty) 'minggu ${_dayMonth(set.weekStart)} – ${_dayMonth(set.weekEnd)}',
-              ].where((x) => x.isNotEmpty).join(' · '),
-              style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
+      data: (set) {
+        // Outlet tanpa hari deep cleaning: kartunya tidak tampil.
+        if (!set.configured) return const SizedBox.shrink();
+        final title = const Text('Deep cleaning mingguan',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppTheme.textPrimary));
+        // Bukan Shift 2 di hari deep cleaning: cukup jadwal berikutnya.
+        if (!set.eligible) {
+          final next = set.nextAt?.toLocal();
+          return SdmCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (!set.scored) const SdmPill('Belum dinilai KPI'),
-                if (set.deadline != null) SdmPill('Batas ${_day.format(set.deadline!.toLocal())}, ${_hm.format(set.deadline!.toLocal())}'),
+                title,
+                const SizedBox(height: 6),
+                Text(
+                  next == null
+                      ? 'Deep cleaning ${set.branchName} setiap ${set.weekdayLabel} malam, 22.30–01.00.'
+                      : 'Deep cleaning berikutnya: ${_weekday.format(next)} ${_hm.format(next)}',
+                  style: const TextStyle(color: AppTheme.textSecondary),
+                ),
+                const SizedBox(height: 4),
+                const Text('Dikerjakan kasir dan penyaji Shift 2 di hari itu.',
+                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
               ],
             ),
-            if (set.isEmpty) ...[
-              const SizedBox(height: 12),
-              const Text(
-                'Belum ada butir deep cleaning. Owner atau SPV mengisinya di web admin.',
-                style: TextStyle(color: AppTheme.textSecondary),
-              ),
-              const SizedBox(height: 8),
-            ] else ...[
-              const SizedBox(height: 8),
+          );
+        }
+        final opens = set.opensAt?.toLocal();
+        final closes = set.closesAt?.toLocal();
+        return SdmCard(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              title,
+              const SizedBox(height: 2),
               Text(
-                'Difoto ${set.sent}/${set.total} · di-ACC ${set.approved}. Satu butir cukup difoto satu orang di outlet ini; '
-                'yang ditolak bisa difoto ulang sampai batas.',
-                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                [
+                  set.branchName,
+                  if (opens != null && closes != null) '${_weekday.format(opens)} ${_hm.format(opens)}–${_hm.format(closes)}',
+                ].where((x) => x.isNotEmpty).join(' · '),
+                style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
               ),
-              const SizedBox(height: 12),
-              for (final i in set.items)
-                _DeepCleanRow(item: i, sending: sending.contains(i.itemId), onShoot: () => onShoot(i)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  const SdmPill('Tidak masuk KPI'),
+                  if (set.complete) const SdmPill('Lengkap', color: Color(0xFF15803D)),
+                  if (set.late && !set.complete) const SdmPill('Lewat 01.00: kiriman bertanda Terlambat', color: Color(0xFFD97706)),
+                ],
+              ),
+              if (set.isEmpty) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'Belum ada butir deep cleaning. Owner atau SPV mengisinya di web admin.',
+                  style: TextStyle(color: AppTheme.textSecondary),
+                ),
+                const SizedBox(height: 8),
+              ] else ...[
+                const SizedBox(height: 8),
+                Text(
+                  !set.open && opens != null
+                      ? 'Dibuka pukul ${_hm.format(opens)}. Absen pulang Shift 2 malam ini menunggu ceklis ini lengkap.'
+                      : 'Difoto ${set.sent}/${set.total}. Satu butir cukup difoto satu orang di Shift 2 ini; '
+                          'absen pulang menunggu semua butir terkirim.',
+                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                for (final i in set.items)
+                  _DeepCleanRow(item: i, canShoot: set.open, sending: sending.contains(i.itemId), onShoot: () => onShoot(i)),
+              ],
             ],
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
 
-String _dayMonth(String ymd) {
-  final d = DateTime.tryParse(ymd);
-  return d == null ? ymd : DateFormat('d MMM', 'id_ID').format(d);
-}
+final _weekday = DateFormat('EEEE', 'id_ID');
 
 class _DeepCleanRow extends StatelessWidget {
   final DeepCleanItem item;
+  final bool canShoot;
   final bool sending;
   final VoidCallback onShoot;
 
-  const _DeepCleanRow({required this.item, required this.sending, required this.onShoot});
+  const _DeepCleanRow({required this.item, required this.canShoot, required this.sending, required this.onShoot});
 
   @override
   Widget build(BuildContext context) {
@@ -288,6 +321,8 @@ class _DeepCleanRow extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(by, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
                     ],
+                    if (i.late && i.isSent)
+                      const Text('Terlambat', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFD97706))),
                     if (i.status == 'rejected' && i.rejectReason.isNotEmpty)
                       Text('Ditolak: ${i.rejectReason}', style: const TextStyle(fontSize: 12, color: AppTheme.danger)),
                   ],
@@ -295,7 +330,7 @@ class _DeepCleanRow extends StatelessWidget {
               ),
             ],
           ),
-          if (!i.isSent) ...[
+          if (!i.isSent && canShoot) ...[
             const SizedBox(height: 8),
             // Tombol di bawah baris, selebar kartu (pelajaran revisi uji 31 Okt).
             if (sending)
@@ -405,9 +440,18 @@ class _SetCard extends StatelessWidget {
             [set.branchName, if (date != null) _day.format(date)].where((x) => x.isNotEmpty).join(' · '),
             style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
           ),
-          if (!set.judged) ...[
+          if (!set.judged || set.merangkap) ...[
             const SizedBox(height: 8),
-            const SdmPill('Belum dinilai KPI'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                if (!set.judged) const SdmPill('Belum dinilai KPI'),
+                // R7: yang merangkap kasir + penyaji mendapat jendela lebih
+                // panjang; jamnya sudah tertulis di tiap fase.
+                if (set.merangkap) const SdmPill('Merangkap kasir & penyaji: batas ditambah', color: Color(0xFF2563EB)),
+              ],
+            ),
           ],
           for (final p in phases) ...[
             const SizedBox(height: 12),

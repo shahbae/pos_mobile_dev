@@ -80,7 +80,10 @@ class _FakeKitchen extends KitchenDisplayNotifier {
   @override
   Future<void> refresh() async {}
   @override
-  Future<void> advance(KitchenOrder order) async => advanced.add(order.id);
+  Future<bool> advance(KitchenOrder order) async {
+    advanced.add(order.id);
+    return true;
+  }
 }
 
 KitchenOrder _order(int id, String status) => KitchenOrder.fromJson({

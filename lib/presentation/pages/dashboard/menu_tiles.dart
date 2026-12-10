@@ -156,8 +156,11 @@ class MenuTile extends ConsumerWidget {
         return card('Stok Menipis', 'Barang yang stoknya di bawah batasnya', Icons.warning_amber_rounded,
             () => open(const StockAlertsReportPage()));
       case MenuKey.auditStok:
+        // Leader & SPV tanpa absen (revisi owner 8 Des, P5).
         return card('Audit Stok', 'Hitung fisik & sesuaikan stok', Icons.fact_check_outlined,
-            () => openOnDuty(const StockAuditListPage()));
+            () => canAuditWithoutCheckIn(ref.read(authProvider).held)
+                ? open(const StockAuditListPage())
+                : openOnDuty(const StockAuditListPage()));
       case MenuKey.stokMaterial:
         return card('Stok Material', 'Lihat stok, harus sama dengan fisik', Icons.inventory_outlined,
             () => open(const StockLevelPage()));

@@ -219,6 +219,10 @@ class _ShipmentDetailPageState extends ConsumerState<ShipmentDetailPage> {
           if (sh.shippedAt != null)
             _kv('Dikirim', fmtShipmentDate(sh.shippedAt!)),
           if (sh.shipperName != null) _kv('Oleh', sh.shipperName!),
+          if (sh.pickup)
+            _kv('Cara', 'Pick up (diambil sendiri)')
+          else if (sh.courierName != null)
+            _kv('Kurir', sh.courierName!),
           if (sh.receivedAt != null)
             _kv(sh.isReceived ? 'Diterima' : 'Diputuskan',
                 fmtShipmentDate(sh.receivedAt!)),

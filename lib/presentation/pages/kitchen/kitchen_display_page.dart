@@ -9,6 +9,7 @@ import 'package:pos_mobile/data/models/kitchen_order_model.dart';
 import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 import 'package:pos_mobile/presentation/providers/duty_provider.dart';
 import 'package:pos_mobile/presentation/providers/kitchen_provider.dart';
+import 'package:pos_mobile/presentation/providers/pickup_print_provider.dart';
 import 'package:pos_mobile/presentation/widgets/kitchen_queue_strip.dart';
 import 'package:pos_mobile/presentation/widgets/pickup_actions.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
@@ -72,6 +73,25 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
     WidgetsBinding.instance.removeObserver(this);
     WakelockPlus.disable();
     super.dispose();
+  }
+
+  /// Maju satu tahap. Pesanan web yang baru saja Siap (server menerima)
+  /// langsung dicetak notanya ke printer kasir (revisi owner 9 Des, W11).
+  Future<void> _advance(KitchenOrder order) async {
+    final toReady = order.isWebPickup && nextKitchenStatus(order.status) == kitchenStatusReady;
+    final ok = await ref.read(kitchenDisplayProvider.notifier).advance(order);
+    if (ok && toReady && mounted) await _printPickup(order);
+  }
+
+  Future<void> _printPickup(KitchenOrder order) async {
+    final err = await ref.read(webPickupPrinterProvider)(order);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(err ?? 'Nota ${webPickupBanner(order)} tercetak.'),
+        backgroundColor: err == null ? AppTheme.brandGreenDark : AppTheme.danger,
+      ));
   }
 
   @override
@@ -163,16 +183,20 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
                                     // Pesanan web diserahkan lewat Selesai (pilih
                                     // kantong & sedotan), bukan Diserahkan.
                                     final webHandover = web && order.status == kitchenStatusReady;
+                                    final printFailed = web && ref.watch(pickupPrintFailedProvider).contains(order.id);
                                     return _OrderCard(
                                       order: order,
                                       canAdvance: kitchenViewCanAdvance(view, order.status),
                                       actionLabel: webHandover ? 'Selesai' : null,
                                       onAdvance: webHandover
                                           ? () => showPickupCompleteSheet(context, order)
-                                          : () => notifier.advance(order),
-                                      // Ditinggal: tugas kasir (revisi 21 Nov).
-                                      // Pesanan web memakai Tidak diambil.
-                                      onSkip: cashier && !web
+                                          : () => _advance(order),
+                                      // W11: nota web yang gagal tercetak saat Siap.
+                                      onReprint: printFailed && order.status == kitchenStatusReady ? () => _printPickup(order) : null,
+                                      // Ditinggal: tugas kasir (revisi 21 Nov),
+                                      // hanya untuk pesanan Siap (revisi 8 Des,
+                                      // P2). Pesanan web memakai Tidak diambil.
+                                      onSkip: cashier && !web && order.status == kitchenStatusReady
                                           ? () => notifier.setStatus(order, kitchenStatusSkipped)
                                           : null,
                                       onNoShow: cashier && web && order.noShowDue(DateTime.now())
@@ -426,6 +450,9 @@ class _OrderCard extends StatelessWidget {
   /// Web Pickup: Gagal sistem (owner, SPV, leader). Null = tidak ditawarkan.
   final VoidCallback? onFail;
 
+  /// Web Pickup: nota gagal tercetak saat Siap → Cetak ulang (W11).
+  final VoidCallback? onReprint;
+
   const _OrderCard({
     required this.order,
     required this.canAdvance,
@@ -435,6 +462,7 @@ class _OrderCard extends StatelessWidget {
     this.showNoShow = false,
     this.onNoShow,
     this.onFail,
+    this.onReprint,
   });
 
   @override
@@ -571,6 +599,15 @@ class _OrderCard extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                        if (onReprint != null) ...[
+                          TextButton.icon(
+                            onPressed: onReprint,
+                            icon: const Icon(Icons.print, size: 16),
+                            label: const Text('Cetak ulang', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                            style: TextButton.styleFrom(foregroundColor: AppTheme.danger, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
                         if (onSkip != null) ...[
                           TextButton(
                             onPressed: onSkip,

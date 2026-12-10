@@ -97,6 +97,24 @@ class ShipmentRepository {
     }
   }
 
+  /// Foto barang saat diterima (revisi 8 Des R3) — wajib sebelum [receive];
+  /// tanpa foto server membalas 422 `receive_photo_required`. Boleh diulang:
+  /// foto terakhir yang dipakai.
+  Future<void> uploadReceivePhoto(int id, Uint8List bytes) async {
+    try {
+      final form = FormData.fromMap({
+        'photo': MultipartFile.fromBytes(bytes, filename: 'terima-$id.jpg'),
+      });
+      await api.dio.post(
+        '/shipments/$id/receive-photo',
+        data: form,
+        options: Options(contentType: 'multipart/form-data', sendTimeout: const Duration(seconds: 90)),
+      );
+    } on DioException catch (e) {
+      throw _msg(e, 'Gagal mengunggah foto terima');
+    }
+  }
+
   /// Menolak seluruh kiriman. Barang balik ke gudang dan permintaannya hidup
   /// lagi, jadi gudang bisa mengirim ulang tanpa outlet mengajukan dari nol.
   Future<void> reject(int id, String reason) async {
@@ -111,6 +129,9 @@ class ShipmentRepository {
     final data = e.response?.data;
     final m = (data is Map) ? (data['message'] ?? data['error']) : null;
     final raw = m?.toString();
+    if ((data is Map) && data['code']?.toString() == 'receive_photo_required') {
+      return 'Foto barang yang diterima dulu, baru tekan Terima.';
+    }
     final friendly = _friendly(raw, e.response?.statusCode);
     if (friendly != null) return friendly;
     return raw ?? '$fallback (${e.response?.statusCode ?? e.message})';

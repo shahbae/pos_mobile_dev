@@ -47,6 +47,10 @@ class _FakeCamera extends ImagePickerPlatform {
 
 class _FakeShipments implements ShipmentRepository {
   List<ReceiveLineInput>? lines;
+  Uint8List? receivePhoto;
+
+  @override
+  Future<void> uploadReceivePhoto(int id, Uint8List bytes) async => receivePhoto = bytes;
 
   @override
   Future<void> receive(int id, {int? revision, List<ReceiveLineInput> lines = const []}) async {
@@ -330,6 +334,11 @@ void main() {
       expect(find.textContaining('Beda dari surat jalan'), findsOneWidget);
       expect(find.text('Masuk stok 630 gram'), findsOneWidget);
 
+      // Revisi 8 Des R3: foto terima wajib.
+      ImagePickerPlatform.instance = _FakeCamera();
+      await tester.ensureVisible(find.text('Ambil foto'));
+      await tester.tap(find.text('Ambil foto'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Terima Kiriman'));
       await tester.pumpAndSettle();
       expect(find.textContaining('SPV akan memeriksanya'), findsOneWidget);

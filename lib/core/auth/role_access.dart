@@ -242,6 +242,13 @@ bool isCrewOnly(Iterable<String> held) {
 /// menolak 403 `check_in_required`.
 bool mustCheckInToOpenShift(Iterable<String> held) => !_norm(held).contains('owner');
 
+/// Audit Stok tanpa absen masuk (revisi owner 8 Des, P5): owner, leader, SPV.
+/// Cermin `DutyGate.RequireUnless(leader, supervisor)` di rute /stock-audits.
+/// Menu kerja lain (Kasir, Catat Waste, Retur Stok, Ceklis Foto) tetap
+/// terkunci.
+bool canAuditWithoutCheckIn(Iterable<String> held) =>
+    _norm(held).intersection(const {'owner', 'leader', 'supervisor'}).isNotEmpty;
+
 /// Boleh melihat Kas Seharusnya dan Selisih (revisi owner 21 Nov 2026, tutup
 /// shift buta): owner, supervisor, leader, finance. Kasir hanya mengisi kas
 /// fisik; selisihnya dibaca leader dan finance.
@@ -377,6 +384,10 @@ bool canSeeDirectives(Iterable<String> held) => _norm(held).contains('leader');
 /// Komplain kualitas atas kiriman yang sudah diterima (Tahap 7, PRD-C1):
 /// leader outlet penerima. Server memastikan outletnya.
 bool canComplainShipment(Iterable<String> held) => _norm(held).contains('leader');
+
+/// Kartu Beranda "besok kurir libur" (revisi owner 8 Des T2): leader yang
+/// mengajukan permintaan stok outlet.
+bool canSeeCourierNotice(Iterable<String> held) => _norm(held).contains('leader');
 
 /// Melihat skor tim outlet yang dipimpinnya dan mengirim setoran (Tahap 6).
 /// Leader tidak bisa menilai crew.

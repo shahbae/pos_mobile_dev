@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -37,10 +39,32 @@ class _ShipmentReceivePageState extends ConsumerState<ShipmentReceivePage> {
   final Set<int> _open = {};
   bool _busy = false;
 
+  /// Foto barang saat diterima (revisi 8 Des R3) — wajib. Dibandingkan SPV
+  /// dengan foto kurir saat berangkat bila jumlahnya berbeda.
+  Uint8List? _photo;
+
+  /// Foto sudah terunggah untuk percobaan ini — tidak diunggah ulang bila
+  /// menerima gagal karena sebab lain lalu ditekan lagi.
+  bool _photoSent = false;
+
+  Future<void> _takePhoto() async {
+    final b = await pickKpiPhoto(context);
+    if (b != null && mounted) {
+      setState(() {
+        _photo = b;
+        _photoSent = false;
+      });
+    }
+  }
+
   Future<void> _submit() async {
     final problems = receiveProblems(_lines);
     if (problems.isNotEmpty) {
       _snack(problems.first);
+      return;
+    }
+    if (_photo == null) {
+      _snack('Foto barang yang diterima dulu (wajib).');
       return;
     }
     final damaged = _lines.where((l) => l.hasDamage).toList();
@@ -62,9 +86,12 @@ class _ShipmentReceivePageState extends ConsumerState<ShipmentReceivePage> {
     if (!ok || !mounted) return;
     setState(() => _busy = true);
     try {
-      await ref
-          .read(shipmentRepositoryProvider)
-          .receive(widget.shipment.id, revision: widget.shipment.revision, lines: _lines);
+      final repo = ref.read(shipmentRepositoryProvider);
+      if (!_photoSent) {
+        await repo.uploadReceivePhoto(widget.shipment.id, _photo!);
+        _photoSent = true;
+      }
+      await repo.receive(widget.shipment.id, revision: widget.shipment.revision, lines: _lines);
       if (!mounted) return;
       Navigator.pop(context, true);
     } catch (e) {
@@ -74,8 +101,62 @@ class _ShipmentReceivePageState extends ConsumerState<ShipmentReceivePage> {
     }
   }
 
+  /// Kartu foto terima (wajib, revisi 8 Des R3).
+  Widget _photoCard() {
+    final sh = widget.shipment;
+    return Container(
+      key: const ValueKey('receive-photo-card'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _photo == null ? Colors.orange.shade300 : AppTheme.borderLight),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Foto barang yang diterima (wajib)',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppTheme.textPrimary)),
+          const SizedBox(height: 4),
+          Text(
+            sh.pickup
+                ? 'Foto semua barang yang dibawa dari gudang, sebelum disimpan.'
+                : 'Foto semua barang dari kurir, sebelum disimpan. SPV membandingkannya dengan foto kurir saat berangkat.',
+            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+          ),
+          const SizedBox(height: 10),
+          if (_photo != null)
+            KpiPhotoPreview(
+              _photo!,
+              height: 160,
+              onRemove: _busy
+                  ? null
+                  : () => setState(() {
+                        _photo = null;
+                        _photoSent = false;
+                      }),
+            )
+          else
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _takePhoto,
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: const Text('Ambil foto'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.orange.shade800,
+                side: BorderSide(color: Colors.orange.shade300),
+                minimumSize: const Size.fromHeight(44),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   void _snack(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
+    // Pesan baru langsung tampil, tidak antre di belakang pesan sebelumnya.
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
       SnackBar(content: Text(msg), backgroundColor: Colors.red.shade700),
     );
   }
@@ -102,6 +183,8 @@ class _ShipmentReceivePageState extends ConsumerState<ShipmentReceivePage> {
               style: TextStyle(fontSize: 13, color: Colors.blue.shade900),
             ),
           ),
+          const SizedBox(height: 12),
+          _photoCard(),
           const SizedBox(height: 12),
           for (var i = 0; i < _lines.length; i++) ...[
             _LineEditor(
@@ -136,6 +219,15 @@ class _ShipmentReceivePageState extends ConsumerState<ShipmentReceivePage> {
                   'Isi jumlah diterima: $unfilled barang lagi',
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w700),
+                ),
+              ),
+            if (_photo == null)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Foto barang yang diterima dulu',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w700),
                 ),
               ),
             if (damagedCount > 0)

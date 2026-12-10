@@ -210,19 +210,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return;
       }
 
+      // "Ingat saya" dibuang (revisi owner 8 Des, P3): sesi selalu
+      // dipertahankan, termasuk sesi lama yang dulu login tanpa centang.
       final rememberMe = await SecureStorage.getRememberMe();
-      if (rememberMe == false) {
-        if (kDebugMode) {
-          debugPrint('Auth init | rememberMe=false | clearing tokens');
-        }
-        await SecureStorage.clear();
-        state = state.copyWith(
-          status: AuthStatus.unauthenticated,
-          role: null,
-          roles: const [],
-        );
-        return;
-      }
 
       if (kDebugMode) {
         final hasRefresh = await SecureStorage.getRefreshToken() != null;
