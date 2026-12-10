@@ -25,6 +25,10 @@ class StockRequest {
   /// permintaan lama.
   final String? neededBy;
 
+  /// `delivery` (diantar kurir, bawaan) | `pickup` (outlet mengambil sendiri
+  /// ke gudang) — revisi 8 Des T1.
+  final String fulfillment;
+
   /// Baris permintaan yang sudah diperkaya BE (nama, satuan, stok gudang).
   /// Hanya terisi dari endpoint detail; daftar mengirimnya kosong.
   final List<StockRequestLine> lines;
@@ -41,8 +45,12 @@ class StockRequest {
     this.createdAt,
     this.approvedAt,
     this.neededBy,
+    this.fulfillment = 'delivery',
     this.lines = const [],
   });
+
+  bool get isPickup => fulfillment == 'pickup';
+  String get fulfillmentLabel => isPickup ? 'Pick up' : 'Diantar';
 
   bool get isSubmitted => status.toLowerCase() == 'submitted';
   bool get isApproved => status.toLowerCase() == 'approved';
@@ -88,6 +96,7 @@ class StockRequest {
       createdAt: j['created_at']?.toString(),
       approvedAt: j['approved_at']?.toString(),
       neededBy: (j['needed_by']?.toString().isNotEmpty ?? false) ? j['needed_by'].toString() : null,
+      fulfillment: j['fulfillment']?.toString() == 'pickup' ? 'pickup' : 'delivery',
       lines: rawLines
           .map((e) => StockRequestLine.fromJson(e as Map<String, dynamic>))
           .toList(),

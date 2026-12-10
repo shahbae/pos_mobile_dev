@@ -385,6 +385,10 @@ bool canSeeDirectives(Iterable<String> held) => _norm(held).contains('leader');
 /// leader outlet penerima. Server memastikan outletnya.
 bool canComplainShipment(Iterable<String> held) => _norm(held).contains('leader');
 
+/// Kartu Beranda "besok kurir libur" (revisi owner 8 Des T2): leader yang
+/// mengajukan permintaan stok outlet.
+bool canSeeCourierNotice(Iterable<String> held) => _norm(held).contains('leader');
+
 /// Melihat skor tim outlet yang dipimpinnya dan mengirim setoran (Tahap 6).
 /// Leader tidak bisa menilai crew.
 bool canSeeTeamKpi(Iterable<String> held) => _norm(held).contains('leader');

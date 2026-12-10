@@ -13,6 +13,7 @@ import 'package:pos_mobile/presentation/providers/kpi_provider.dart';
 import 'package:pos_mobile/presentation/widgets/branch_switch_sheet.dart';
 import 'package:pos_mobile/presentation/widgets/photo_checklist_card.dart';
 import 'package:pos_mobile/presentation/widgets/live_session_card.dart';
+import 'package:pos_mobile/presentation/widgets/courier_notice_card.dart';
 import 'package:pos_mobile/presentation/pages/kpi/directives_page.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 import 'package:pos_mobile/utils/currency.dart';
@@ -60,6 +61,7 @@ class _HomeTabState extends ConsumerState<HomeTab> {
             if (canUsePhotoChecklist(ref.read(authProvider).held)) ref.invalidate(myChecklistProvider);
             if (canDoLive(ref.read(authProvider).held)) ref.invalidate(myLiveSessionsProvider);
             if (canSeeDirectives(ref.read(authProvider).held)) ref.invalidate(myDirectivesProvider);
+            if (canSeeCourierNotice(ref.read(authProvider).held)) ref.invalidate(courierNoticeProvider);
           },
           child: Center(
             child: ConstrainedBox(
@@ -76,6 +78,8 @@ class _HomeTabState extends ConsumerState<HomeTab> {
                   const LiveSessionCard(),
                   // Arahan SPV yang belum dikerjakan (leader, SPV-A2).
                   const DirectivesCard(),
+                  // Besok semua kurir libur → ajukan pick up (leader, T2).
+                  const CourierNoticeCard(),
                   dashboardAsync.when(
                     data: (data) => _DashboardSections(data: data),
                     loading: () => const _DashboardSkeleton(),
