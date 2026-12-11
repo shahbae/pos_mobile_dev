@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pos_mobile/presentation/widgets/pickup_actions.dart';
 import 'package:pos_mobile/presentation/widgets/offline_hold.dart';
 import 'package:pos_mobile/presentation/providers/offline_provider.dart';
 import 'package:intl/intl.dart';
@@ -8,10 +9,17 @@ import 'package:pos_mobile/core/auth/role_access.dart';
 import 'package:pos_mobile/core/utils/currency_input_formatter.dart';
 import 'package:pos_mobile/data/models/shift_model.dart';
 import 'package:pos_mobile/data/repositories/shift_repository.dart';
+import 'package:pos_mobile/presentation/pages/attendance/attendance_page.dart';
+import 'package:pos_mobile/presentation/pages/payroll/cash_loan_page.dart';
 import 'package:pos_mobile/presentation/pages/shifts/shift_list_page.dart';
+import 'package:pos_mobile/presentation/pages/stock_audits/daily_audit_gate.dart';
+import 'package:pos_mobile/presentation/providers/attendance_gate_provider.dart';
+import 'package:pos_mobile/presentation/providers/attendance_provider.dart';
 import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 import 'package:pos_mobile/presentation/providers/branch_provider.dart';
+import 'package:pos_mobile/presentation/providers/payroll_provider.dart';
 import 'package:pos_mobile/presentation/providers/shift_provider.dart';
+import 'package:pos_mobile/presentation/widgets/photo_checklist_card.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 import 'package:pos_mobile/utils/currency.dart';
 
@@ -41,7 +49,11 @@ class ShiftPage extends ConsumerWidget {
       body: !canOperate
           ? const _ReadOnlyShiftBody()
           : RefreshIndicator(
-              onRefresh: () async => ref.invalidate(currentShiftProvider),
+              onRefresh: () async {
+                ref.invalidate(currentShiftProvider);
+                refreshMyDay(ref);
+                ref.invalidate(attendanceGateProvider);
+              },
               child: ref.watch(currentShiftProvider).when(
                     loading: () => const Center(child: CircularProgressIndicator()),
                     error: (e, _) => ListView(
@@ -61,14 +73,39 @@ class ShiftPage extends ConsumerWidget {
                       padding: const EdgeInsets.all(20),
                       children: [
                         if (shift == null)
-                          _NoShiftCard(onOpen: () => _openShift(context, ref))
-                        else
+                          _NoShiftCard(
+                            needsCheckIn: _needsCheckIn(ref),
+                            onOpen: () => _openShift(context, ref),
+                            onCheckIn: () => _goCheckIn(context, ref),
+                          )
+                        else ...[
+                          // Pinjaman tunai yang menunggu: uangnya keluar dari laci
+                          // shift ini, jadi diingatkan di sini sebelum tutup shift.
+                          if (canHandOutLoan(ref.watch(authProvider).held)) const _CashLoanBanner(),
                           _ActiveShiftCard(shift: shift, onClose: () => _closeShift(context, ref, shift)),
+                        ],
                       ],
                     ),
                   ),
             ),
     );
+  }
+
+  /// Buka shift terkunci sampai absen masuk (revisi owner 21 Nov 2026), untuk
+  /// semua selain owner. Status absen yang belum termuat atau gagal dibaca
+  /// tidak mengunci: server tetap penentunya (403 check_in_required).
+  bool _needsCheckIn(WidgetRef ref) {
+    if (!mustCheckInToOpenShift(ref.watch(authProvider).held)) return false;
+    return ref.watch(attendanceGateProvider).maybeWhen(
+          data: (s) => s != AttendanceGateStatus.working,
+          orElse: () => false,
+        );
+  }
+
+  Future<void> _goCheckIn(BuildContext context, WidgetRef ref) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const AttendancePage()));
+    refreshMyDay(ref);
+    ref.invalidate(attendanceGateProvider);
   }
 
   Future<void> _openShift(BuildContext context, WidgetRef ref) async {
@@ -77,15 +114,42 @@ class ShiftPage extends ConsumerWidget {
     final confirmed = await _confirmOpenShift(context, defaultOpeningCash);
     if (confirmed != true) return;
 
+    AuditPending? pending;
     await _runWithLoading(context, () async {
       await ref.read(shiftRepositoryProvider).open();
       ref.invalidate(currentShiftProvider);
-    }, successMsg: 'Shift dibuka');
+    }, successMsg: 'Shift dibuka', onError: (e) {
+      // Server bilang belum absen: status absen di HP basi, baca ulang supaya
+      // kartunya berubah jadi "Absen masuk dulu".
+      if (e is CheckInRequired) {
+        refreshMyDay(ref);
+        ref.invalidate(attendanceGateProvider);
+        return false;
+      }
+      // Opname yang belum di-ACC mengunci kasir (revisi 19 Nov): dijelaskan
+      // lewat dialog, bukan snackbar yang cepat hilang.
+      if (e is! AuditPending) return false;
+      pending = e;
+      return true;
+    });
+    final p = pending;
+    if (p != null && context.mounted) await showAuditPending(context, p.message, p.auditId);
   }
 
   Future<void> _closeShift(BuildContext context, WidgetRef ref, ShiftModel shift) async {
     // Kas shift dihitung dari penjualan yang sudah sampai di server.
     if (!await ensureNothingUnsent(context, ref, action: 'Tutup shift')) return;
+    if (!context.mounted) return;
+    // Opname harian dikerjakan saat closing Shift 2 (Tahap 5) — dicek sebelum
+    // kas akhir diketik, supaya tidak ditolak sesudahnya.
+    if (shift.isSecondShift && !await ensureDailyAudit(context, ref)) return;
+    if (!context.mounted) return;
+    // Ceklis foto closing (Tahap 6): diingatkan, tidak memblokir.
+    await remindClosingChecklist(context, ref);
+    if (!context.mounted) return;
+    // Web Pickup (Tahap 8): pesanan web yang belum diambil tidak disapu tutup
+    // shift; diingatkan saja, tidak menahan.
+    await remindOpenWebOrders(context, ref);
     if (!context.mounted) return;
     final amount = await _askAmount(
       context,
@@ -96,17 +160,33 @@ class ShiftPage extends ConsumerWidget {
     if (amount == null) return;
 
     ShiftModel? result;
+    var dailyAuditRequired = false;
+    var missingAudits = const <String>['daily'];
     await _runWithLoading(context, () async {
       result = await ref.read(shiftRepositoryProvider).closeCurrent(amount);
       ref.invalidate(currentShiftProvider);
       // Shift yang diingat HP untuk jualan offline sudah tidak berlaku.
       await ref.read(offlineProvider.notifier).forgetShift();
-    }, successMsg: 'Shift ditutup');
+    }, successMsg: 'Shift ditutup', onError: (e) {
+      // Server tetap penentunya: nama shift di HP bisa saja basi.
+      if (e is! DailyAuditRequired) return false;
+      dailyAuditRequired = true;
+      missingAudits = e.missing;
+      return true;
+    });
+
+    if (dailyAuditRequired && context.mounted) {
+      await showDailyAuditRequired(context, ref, missing: missingAudits);
+      return;
+    }
 
     if (result != null && context.mounted) {
       await showDialog(
         context: context,
-        builder: (_) => _ShiftSummaryDialog(shift: result!),
+        builder: (_) => _ShiftSummaryDialog(
+          shift: result!,
+          showExpected: canSeeCashDifference(ref.read(authProvider).held),
+        ),
       );
     }
   }
@@ -215,10 +295,13 @@ Future<num?> _askAmount(
   );
 }
 
+/// [onError] mengembalikan true bila galatnya sudah ditangani pemanggil
+/// (tanpa snackbar "Gagal").
 Future<void> _runWithLoading(
   BuildContext context,
   Future<void> Function() task, {
   required String successMsg,
+  bool Function(Object error)? onError,
 }) async {
   showDialog(
     context: context,
@@ -237,6 +320,7 @@ Future<void> _runWithLoading(
     }
   } catch (e) {
     if (context.mounted) Navigator.pop(context);
+    if (onError?.call(e) == true) return;
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('Gagal: $e'),
@@ -314,7 +398,12 @@ class _ReadOnlyShiftBody extends StatelessWidget {
 
 class _NoShiftCard extends StatelessWidget {
   final VoidCallback onOpen;
-  const _NoShiftCard({required this.onOpen});
+
+  /// Belum absen masuk: tombol Buka Shift diganti ajakan absen (revisi owner
+  /// 21 Nov 2026).
+  final bool needsCheckIn;
+  final VoidCallback onCheckIn;
+  const _NoShiftCard({required this.onOpen, required this.needsCheckIn, required this.onCheckIn});
 
   @override
   Widget build(BuildContext context) {
@@ -336,18 +425,20 @@ class _NoShiftCard extends StatelessWidget {
           const Text('Belum Ada Shift Aktif',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppTheme.textPrimary)),
           const SizedBox(height: 8),
-          const Text(
-            'Buka shift terlebih dahulu sebelum mulai transaksi.',
+          Text(
+            needsCheckIn
+                ? 'Absen masuk dulu sebelum memakai menu Kasir.'
+                : 'Buka shift terlebih dahulu sebelum mulai transaksi.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: AppTheme.textSecondary, height: 1.4),
+            style: const TextStyle(color: AppTheme.textSecondary, height: 1.4),
           ),
           const SizedBox(height: 24),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: onOpen,
-              icon: const Icon(Icons.play_arrow_rounded),
-              label: const Text('Buka Shift', style: TextStyle(fontWeight: FontWeight.w800)),
+              onPressed: needsCheckIn ? onCheckIn : onOpen,
+              icon: Icon(needsCheckIn ? Icons.fingerprint : Icons.play_arrow_rounded),
+              label: Text(needsCheckIn ? 'Absen Masuk' : 'Buka Shift', style: const TextStyle(fontWeight: FontWeight.w800)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.brandBlue,
                 foregroundColor: Colors.white,
@@ -357,6 +448,41 @@ class _NoShiftCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CashLoanBanner extends ConsumerWidget {
+  const _CashLoanBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final n = ref.watch(cashPendingLoansProvider).valueOrNull?.length ?? 0;
+    if (n == 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Material(
+        color: const Color(0xFFEFF6FF),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CashLoanPage())),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                const Icon(Icons.payments_outlined, color: Color(0xFF2563EB)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text('$n pinjaman tunai menunggu diserahkan dari laci',
+                      style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+                ),
+                const Icon(Icons.chevron_right, color: AppTheme.textSecondary),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -411,7 +537,10 @@ class _ActiveShiftCard extends StatelessWidget {
               _row('Penjualan', formatRupiah(shift.totalSales)),
               _row('Penjualan Tunai', formatRupiah(shift.cashSalesResolved)),
               _row('Pengeluaran', '- ${formatRupiah(shift.totalExpense)}'),
-              _row('Kas Seharusnya', formatRupiah(shift.expectedCashResolved)),
+              if (shift.pendingExpense > 0) _pendingRow(shift.pendingExpense),
+              // Kas Seharusnya sengaja tak tampil di kartu shift aktif untuk siapa pun
+              // (revisi owner 24 Nov 2026): kasir menghitung uang tanpa tahu targetnya.
+              // Sesudah tutup shift, leader ke atas dan finance membacanya di ringkasan.
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
@@ -451,7 +580,11 @@ class _ActiveShiftCard extends StatelessWidget {
 /// Ringkasan saat shift ditutup (selisih kas + breakdown pembayaran).
 class _ShiftSummaryDialog extends StatelessWidget {
   final ShiftModel shift;
-  const _ShiftSummaryDialog({required this.shift});
+
+  /// Kas Seharusnya & Selisih hanya untuk leader ke atas dan finance (revisi
+  /// owner 21 Nov 2026, tutup shift buta).
+  final bool showExpected;
+  const _ShiftSummaryDialog({required this.shift, required this.showExpected});
 
   @override
   Widget build(BuildContext context) {
@@ -471,10 +604,11 @@ class _ShiftSummaryDialog extends StatelessWidget {
             _row('Penjualan', formatRupiah(shift.totalSales)),
             _row('Penjualan Tunai', formatRupiah(shift.cashSalesResolved)),
             _row('Pengeluaran', '- ${formatRupiah(shift.totalExpense)}'),
+            if (shift.pendingExpense > 0) _pendingRow(shift.pendingExpense),
             const Divider(height: 24),
-            _row('Kas Seharusnya', formatRupiah(shift.expectedCashResolved)),
+            if (showExpected) _row('Kas Seharusnya', formatRupiah(shift.expectedCashResolved)),
             if (shift.closingCash != null) _row('Kas Akhir (Fisik)', formatRupiah(shift.closingCash!)),
-            if (shift.differenceResolved != null) ...[
+            if (showExpected && shift.differenceResolved != null) ...[
               const SizedBox(height: 4),
               Builder(builder: (_) {
                 final diff = shift.differenceResolved!;
@@ -544,4 +678,28 @@ class _ShiftSummaryDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Pengeluaran yang menunggu ACC SPV (revisi KPI 11 Nov, SPV-A7): belum
+/// mengurangi kas seharusnya, jadi uangnya harus masih ada di laci.
+Widget _pendingRow(num amount) {
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Flexible(child: Text('Menunggu ACC SPV', style: TextStyle(color: Color(0xFFB45309)))),
+            Text(formatRupiah(amount), style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFFB45309))),
+          ],
+        ),
+        const Text(
+          'Belum dihitung sebagai pengeluaran: uangnya masih harus ada di laci sampai disetujui SPV.',
+          style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+        ),
+      ],
+    ),
+  );
 }

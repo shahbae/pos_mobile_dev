@@ -7,12 +7,21 @@ class ShiftModel {
   final num? cashSales; // tunai bersih masuk laci (BE: cash_sales, dulu net_cash)
   final num? expectedCash; // kas seharusnya (dari BE bila tersedia)
   final num totalExpense; // total pengeluaran shift (BE: total_expense)
+
+  /// Pengeluaran shift yang masih menunggu ACC SPV (revisi KPI 11 Nov,
+  /// SPV-A7). Belum dihitung sebagai pengeluaran: uangnya dianggap masih di
+  /// laci sampai disetujui.
+  final num pendingExpense;
   final num? difference; // selisih kas (dari BE bila tersedia)
   final List<ShiftPayment> payments;
   final String status; // open / closed
   /// Yang membuka shift. Absen pulang ditolak selama shift miliknya masih
   /// buka (revisi 17 Okt 2026); shift orang lain di cabang yang sama tidak.
   final int? cashierId;
+
+  /// "Shift 1" / "Shift 2" dari server (jam buka). Opname harian wajib sebelum
+  /// Shift 2 ditutup (Tahap 5).
+  final String shiftName;
   final DateTime? openedAt;
   final DateTime? closedAt;
 
@@ -24,15 +33,20 @@ class ShiftModel {
     required this.cashSales,
     required this.expectedCash,
     this.totalExpense = 0,
+    this.pendingExpense = 0,
     required this.difference,
     required this.payments,
     required this.status,
     this.cashierId,
+    this.shiftName = '',
     required this.openedAt,
     required this.closedAt,
   });
 
   bool get isOpen => status == 'open';
+
+  /// Shift sore, yang penutupannya menunggu opname harian.
+  bool get isSecondShift => shiftName.trim().toLowerCase() == 'shift 2';
 
   /// Total penjualan tunai (metode cash) dari breakdown pembayaran — fallback
   /// bila BE tidak mengirim `cash_sales`.
@@ -71,12 +85,14 @@ class ShiftModel {
           : _num(data['cash_sales'] ?? data['net_cash']),
       expectedCash: data['expected_cash'] == null ? null : _num(data['expected_cash']),
       totalExpense: _num(data['total_expense']),
+      pendingExpense: _num(data['pending_expense']),
       difference: (data['difference'] ?? data['cash_difference']) == null
           ? null
           : _num(data['difference'] ?? data['cash_difference']),
       payments: pays.map((e) => ShiftPayment.fromJson(e as Map<String, dynamic>)).toList(),
       status: (data['status'] ?? (data['closed_at'] == null ? 'open' : 'closed')).toString(),
       cashierId: data['cashier_id'] is num ? (data['cashier_id'] as num).toInt() : int.tryParse('${data['cashier_id'] ?? ''}'),
+      shiftName: data['shift_name']?.toString() ?? '',
       openedAt: DateTime.tryParse(data['opened_at']?.toString() ?? ''),
       closedAt: DateTime.tryParse(data['closed_at']?.toString() ?? ''),
     );

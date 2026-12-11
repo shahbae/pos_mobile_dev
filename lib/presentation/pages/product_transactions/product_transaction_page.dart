@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 import 'package:pos_mobile/data/models/product_model.dart';
 import 'package:pos_mobile/data/models/product_variant_model.dart';
+import 'package:pos_mobile/presentation/providers/duty_provider.dart';
+import 'package:pos_mobile/presentation/widgets/kitchen_queue_strip.dart';
+import 'package:pos_mobile/presentation/providers/checkout_pricing_provider.dart';
 import 'package:pos_mobile/presentation/providers/pos_catalog_provider.dart';
 import 'package:pos_mobile/presentation/providers/product_pagination_provider.dart';
 import 'package:pos_mobile/presentation/providers/product_provider.dart';
@@ -16,7 +19,11 @@ import 'package:pos_mobile/presentation/widgets/variant_picker_sheet.dart';
 import 'package:pos_mobile/utils/currency.dart';
 
 class ProductTransactionPage extends ConsumerStatefulWidget {
-  const ProductTransactionPage({super.key});
+  /// Memilih menu untuk jatah sendiri, dari halaman Jatah Saya. Yang bertugas
+  /// penyaji juga sampai ke sini walau menu kasirnya tertutup.
+  final bool ownAllowance;
+
+  const ProductTransactionPage({super.key, this.ownAllowance = false});
 
   @override
   ConsumerState<ProductTransactionPage> createState() => _ProductTransactionPageState();
@@ -134,12 +141,16 @@ class _ProductTransactionPageState extends ConsumerState<ProductTransactionPage>
 
     final productState = ref.watch(productPaginationProvider);
     final cartState = ref.watch(productTransactionProvider);
+    // Pita monitoring kasir menggantikan judul (revisi owner 21 Nov 2026), untuk
+    // yang bertugas kasir di cabang aktif.
+    final showQueue = !widget.ownAllowance && ref.watch(showKitchenStripProvider);
 
     return Scaffold(
       backgroundColor: AppTheme.bgLight,
       appBar: AppBar(
-        title: const Text("Pilih Produk"),
-        centerTitle: true,
+        title: showQueue ? const KitchenQueueStrip() : Text(widget.ownAllowance ? "Pesan Jatah" : "Pilih Produk"),
+        centerTitle: !showQueue,
+        titleSpacing: showQueue ? 0 : null,
       ),
       body: Column(
         children: [
@@ -248,9 +259,22 @@ class _ProductTransactionPageState extends ConsumerState<ProductTransactionPage>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(16),
-                                    child: _ProductThumb(imageUrl: product.imageUrl),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(16),
+                                        child: _ProductThumb(imageUrl: product.imageUrl),
+                                      ),
+                                      // Revisi owner 9 Des (T4): 🔥 = komisi
+                                      // kasir, ⭐ = poin KPI up-selling.
+                                      if (product.upsellCommission > 0 || product.isUpsell)
+                                        Positioned(
+                                          top: 6,
+                                          left: 6,
+                                          child: UpsellBadges(fire: product.upsellCommission > 0, star: product.isUpsell),
+                                        ),
+                                    ],
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -342,7 +366,9 @@ class _ProductTransactionPageState extends ConsumerState<ProductTransactionPage>
                           style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
                         ),
                         Text(
-                          formatRupiah(cartState.total),
+                          // Sudah termasuk promo persen yang sedang berlaku.
+                          // Jatah tanpa promo: harga menu + topping.
+                          formatRupiah(widget.ownAllowance ? cartState.paidSubtotal : ref.watch(checkoutPricingProvider).total),
                           style: const TextStyle(
                             color: AppTheme.textPrimary,
                             fontWeight: FontWeight.w800,
@@ -357,7 +383,7 @@ class _ProductTransactionPageState extends ConsumerState<ProductTransactionPage>
                         onPressed: () {
                           Navigator.push(
                             context,
-                            MaterialPageRoute(builder: (_) => const CheckoutPage()),
+                            MaterialPageRoute(builder: (_) => CheckoutPage(ownAllowance: widget.ownAllowance)),
                           );
                         },
                         style: ElevatedButton.styleFrom(
@@ -366,8 +392,8 @@ class _ProductTransactionPageState extends ConsumerState<ProductTransactionPage>
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                           elevation: 0,
                         ),
-                        child: const Text(
-                          "Checkout",
+                        child: Text(
+                          widget.ownAllowance ? "Lanjut" : "Checkout",
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -514,6 +540,27 @@ class _ProductThumb extends StatelessWidget {
       fadeOutDuration: Duration.zero,
       placeholder: (_, __) => Container(color: AppTheme.bgLight),
       errorWidget: (_, __, ___) => placeholder,
+    );
+  }
+}
+
+/// Tanda produk up-selling di kotak produk (revisi owner 9 Des, T4): 🔥 =
+/// menjualnya memberi komisi kasir, ⭐ = menambah poin KPI up-selling.
+class UpsellBadges extends StatelessWidget {
+  final bool fire;
+  final bool star;
+  const UpsellBadges({super.key, required this.fire, required this.star});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(999)),
+      child: Text(
+        [if (fire) '🔥', if (star) '⭐'].join(' '),
+        semanticsLabel: [if (fire) 'komisi up-sell', if (star) 'poin up-selling'].join(', '),
+        style: const TextStyle(fontSize: 13),
+      ),
     );
   }
 }

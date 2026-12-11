@@ -1,6 +1,8 @@
 plugins {
     id("com.android.application")
     id("kotlin-android")
+    // Konfigurasi Firebase dari app/src/<flavor>/google-services.json.
+    id("com.google.gms.google-services")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -13,6 +15,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Diwajibkan flutter_local_notifications (notifikasi push, Tahap 4).
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
@@ -61,4 +65,25 @@ android {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+
+    // AlarmMessagingService (layanan FCM milik app) dan notifikasi alarm native
+    // memakai kelas yang oleh plugin disembunyikan (`implementation` di modul
+    // plugin), jadi harus diminta sendiri. BoM 35.1.0 = FirebaseSDKVersion di
+    // firebase_core 5.1.0; samakan bila firebase_core dinaikkan.
+    implementation(platform("com.google.firebase:firebase-bom:35.1.0"))
+    implementation("com.google.firebase:firebase-messaging")
+    implementation("androidx.core:core:1.18.0")
+}
+
+// Flavor dev dan prod terdaftar di Firebase (project es-teh-candi); berkasnya
+// di app/src/<flavor>/google-services.json (prod sejak rilis 11 Des 2026).
+// Strategi WARN dibiarkan: bila berkasnya hilang, build tetap jalan dan app
+// hanya kehilangan notifikasi push.
+googleServices {
+    missingGoogleServicesStrategy =
+        com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.WARN
 }

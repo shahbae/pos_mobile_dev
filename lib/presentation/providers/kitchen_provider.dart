@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:pos_mobile/data/models/kitchen_order_model.dart';
 import 'package:pos_mobile/data/repositories/kitchen_repository.dart';
+import 'package:pos_mobile/data/services/push_service.dart';
 import 'package:pos_mobile/data/services/sse_client.dart';
 import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 
@@ -18,6 +19,13 @@ const _eventOrderVoided = 'order.voided';
 class KitchenDisplayState {
   final List<KitchenOrder> orders;
 
+  /// Pesanan Ditinggal (revisi owner 21 Nov 2026), terpisah dari [orders].
+  final List<KitchenOrder> skipped;
+
+  /// Pesanan web Terjadwal (Tahap 8): sudah lunas, belum waktunya dibuat.
+  /// Diurutkan menurut jam ambil.
+  final List<KitchenOrder> scheduled;
+
   /// Stream SSE sedang tersambung.
   final bool connected;
 
@@ -29,6 +37,8 @@ class KitchenDisplayState {
 
   const KitchenDisplayState({
     this.orders = const [],
+    this.skipped = const [],
+    this.scheduled = const [],
     this.connected = false,
     this.loading = true,
     this.error,
@@ -36,6 +46,8 @@ class KitchenDisplayState {
 
   KitchenDisplayState copyWith({
     List<KitchenOrder>? orders,
+    List<KitchenOrder>? skipped,
+    List<KitchenOrder>? scheduled,
     bool? connected,
     bool? loading,
     String? error,
@@ -43,6 +55,8 @@ class KitchenDisplayState {
   }) {
     return KitchenDisplayState(
       orders: orders ?? this.orders,
+      skipped: skipped ?? this.skipped,
+      scheduled: scheduled ?? this.scheduled,
       connected: connected ?? this.connected,
       loading: loading ?? this.loading,
       error: clearError ? null : (error ?? this.error),
@@ -51,15 +65,30 @@ class KitchenDisplayState {
 }
 
 class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
-  KitchenDisplayNotifier(this._repo, this._branchId)
-      : super(const KitchenDisplayState());
+  KitchenDisplayNotifier(this._repo, this._branchId, {void Function(String tag)? silenceAlarm})
+      : _silence = silenceAlarm ?? _noSilence,
+        super(const KitchenDisplayState());
 
   final KitchenRepository _repo;
   final int? _branchId;
 
+  /// Menghentikan notifikasi/alarm push bertag itu (Web Pickup "Buat
+  /// sekarang"). Bawaan tidak melakukan apa-apa, supaya tes tidak menyentuh
+  /// plugin notifikasi.
+  final void Function(String tag) _silence;
+  static void _noSilence(String _) {}
+
   SseClient? _sse;
   StreamSubscription<SseEvent>? _eventSub;
   bool _disposed = false;
+
+  /// Pesanan web Terjadwal tidak dikirim lewat SSE saat lunas (baru saat naik
+  /// antrean), jadi daftarnya disegarkan dari snapshot: tiap notifikasi masuk
+  /// saat app terbuka (`pickup.new`), dan berkala sebagai cadangan bila push
+  /// tidak sampai.
+  Timer? _resync;
+  static const _resyncEvery = Duration(minutes: 2);
+  void _onPush() => unawaited(_loadSnapshot());
 
   /// Tarik snapshot lalu sambungkan stream. Aman dipanggil berulang —
   /// koneksi lama ditutup dulu (dipakai juga saat app kembali dari background).
@@ -85,6 +114,8 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
     );
     _sse = sse;
     _eventSub = sse.events.listen(_onEvent);
+    _resync = Timer.periodic(_resyncEvery, (_) => unawaited(_loadSnapshot()));
+    PushService.received.addListener(_onPush);
     await sse.connect();
   }
 
@@ -93,10 +124,15 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
 
   Future<void> _loadSnapshot() async {
     try {
-      final orders = await _repo.listActive(branchId: _branchId);
+      final orders = await _repo.listActive(branchId: _branchId, withSkipped: true, withScheduled: true);
       if (_disposed) return;
       state = state.copyWith(
-        orders: _sorted(orders),
+        orders: _sorted([
+          for (final o in orders)
+            if (o.status != kitchenStatusSkipped && o.status != kitchenStatusScheduled) o,
+        ]),
+        skipped: _sorted([for (final o in orders) if (o.status == kitchenStatusSkipped) o]),
+        scheduled: _byPickupTime([for (final o in orders) if (o.status == kitchenStatusScheduled) o]),
         loading: false,
         clearError: true,
       );
@@ -106,6 +142,10 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
       state = state.copyWith(loading: false, error: e.toString());
     }
   }
+
+  /// Pintu tes untuk event SSE tanpa membuka stream.
+  @visibleForTesting
+  void handleEventForTest(SseEvent event) => _onEvent(event);
 
   void _onEvent(SseEvent event) {
     if (_disposed) return;
@@ -121,57 +161,128 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
     }
 
     final next = [...state.orders];
+    final skipped = [...state.skipped];
+    final scheduled = [...state.scheduled];
+    void removeEverywhere() {
+      next.removeWhere((o) => o.id == order.id);
+      skipped.removeWhere((o) => o.id == order.id);
+      scheduled.removeWhere((o) => o.id == order.id);
+    }
+
     switch (event.name) {
       case _eventOrderPaid:
-        _upsert(next, order);
-        break;
-      case _eventOrderStatusChanged:
-        // `closed` datang saat kasir menutup shift (penyapuan sistem) —
-        // perlakukan sama seperti `served`: kartunya hilang.
-        if (isKitchenTerminalStatus(order.status)) {
-          next.removeWhere((o) => o.id == order.id);
+        // Pesanan web Terjadwal yang naik antrean juga datang sebagai
+        // order.paid: pindah dari Terjadwal ke antrean.
+        scheduled.removeWhere((o) => o.id == order.id);
+        if (order.status == kitchenStatusScheduled) {
+          _upsert(scheduled, order);
         } else {
           _upsert(next, order);
         }
         break;
+      case _eventOrderStatusChanged:
+        // `closed` datang saat kasir menutup shift (penyapuan sistem) atau
+        // pesanan web Tidak diambil — perlakukan sama seperti `served`:
+        // kartunya hilang. `skipped` (Ditinggal) pindah ke daftar terpisah.
+        removeEverywhere();
+        if (order.status == kitchenStatusSkipped) {
+          skipped.add(order);
+        } else if (order.status == kitchenStatusScheduled) {
+          scheduled.add(order);
+        } else if (!isKitchenTerminalStatus(order.status)) {
+          next.add(order);
+        }
+        break;
       case _eventOrderVoided:
-        next.removeWhere((o) => o.id == order.id);
+        // Termasuk pesanan web yang ditandai Gagal sistem.
+        removeEverywhere();
         break;
       default:
         return; // event tak dikenal — abaikan, snapshot tetap benar
     }
 
-    state = state.copyWith(orders: _sorted(next));
+    state = state.copyWith(orders: _sorted(next), skipped: _sorted(skipped), scheduled: _byPickupTime(scheduled));
   }
 
   /// Pindahkan pesanan ke status berikutnya. Optimistic: layar berubah dulu,
   /// event SSE yang mengonfirmasi. Kalau request gagal, dikembalikan.
-  Future<void> advance(KitchenOrder order) async {
+  /// true bila server menerima perubahannya.
+  Future<bool> advance(KitchenOrder order) async {
     final target = nextKitchenStatus(order.status);
-    if (target == null) return;
-    await setStatus(order, target);
+    if (target == null) return false;
+    return setStatus(order, target);
   }
 
-  Future<void> setStatus(KitchenOrder order, String status) async {
+  /// true bila server menerima perubahannya (dipakai cetak otomatis nota web
+  /// saat Siap, W11).
+  Future<bool> setStatus(KitchenOrder order, String status) async {
     // `closed` hanya lahir dari tutup shift; BE menolaknya dengan 400.
-    if (status == kitchenStatusClosed) return;
+    if (status == kitchenStatusClosed) return false;
 
     final before = state.orders;
+    final beforeSkipped = state.skipped;
 
-    final optimistic = [...before];
-    if (status == kitchenStatusServed) {
-      optimistic.removeWhere((o) => o.id == order.id);
-    } else {
-      final i = optimistic.indexWhere((o) => o.id == order.id);
-      if (i >= 0) optimistic[i] = optimistic[i].copyWith(status: status);
+    final optimistic = [for (final o in before) if (o.id != order.id) o];
+    final skipped = [for (final o in beforeSkipped) if (o.id != order.id) o];
+    if (status == kitchenStatusSkipped) {
+      skipped.add(order.copyWith(status: status));
+    } else if (status != kitchenStatusServed) {
+      optimistic.add(order.copyWith(status: status));
     }
-    state = state.copyWith(orders: _sorted(optimistic), clearError: true);
+    state = state.copyWith(orders: _sorted(optimistic), skipped: _sorted(skipped), clearError: true);
+    // Pesanan web yang mulai dikerjakan tidak perlu dibunyikan lagi.
+    if (order.pickup != null) _silence(order.pickup!.pushTag);
 
     try {
       await _repo.updateStatus(order.id, status);
+      return true;
     } catch (e) {
-      if (_disposed) return;
-      state = state.copyWith(orders: before, error: e.toString());
+      if (_disposed) return false;
+      state = state.copyWith(orders: before, skipped: beforeSkipped, error: e.toString());
+      return false;
+    }
+  }
+
+  /// Web Pickup — Selesai: pelanggan mengambil, dengan kantong dan sedotan
+  /// yang dipilih. Mengembalikan pesan galat (mis. stok kantong kurang) untuk
+  /// ditampilkan di lembar Selesai, atau null bila berhasil.
+  Future<String?> completePickup(KitchenOrder order, {Map<int, int> plastics = const {}, Map<int, int> sedotans = const {}}) =>
+      _pickupAction(order, () => _repo.completePickup(order.pickup!.id, plastics: plastics, sedotans: sedotans));
+
+  /// Web Pickup — Tidak diambil (sesudah jam ambil lewat).
+  Future<String?> markPickupNoShow(KitchenOrder order) =>
+      _pickupAction(order, () => _repo.markPickupNoShow(order.pickup!.id));
+
+  /// Web Pickup — Gagal sistem (owner, SPV, leader).
+  Future<String?> markPickupFailed(KitchenOrder order, String reason) =>
+      _pickupAction(order, () => _repo.markPickupFailed(order.pickup!.id, reason));
+
+  /// Tombol Web Pickup: kartu langsung keluar dari layar (dari daftar mana pun),
+  /// dikembalikan bila server menolak.
+  Future<String?> _pickupAction(KitchenOrder order, Future<void> Function() call) async {
+    if (order.pickup == null) return 'Bukan pesanan web';
+    final before = state;
+    state = state.copyWith(
+      orders: [for (final o in state.orders) if (o.id != order.id) o],
+      skipped: [for (final o in state.skipped) if (o.id != order.id) o],
+      scheduled: [for (final o in state.scheduled) if (o.id != order.id) o],
+      clearError: true,
+    );
+    _silence(order.pickup!.pushTag);
+    try {
+      await call();
+      return null;
+    } catch (e) {
+      if (!_disposed) state = before.copyWith(clearError: true);
+      return e.toString();
+    }
+  }
+
+  /// Hentikan alarm "Buat sekarang" untuk pesanan web yang sudah tampil di
+  /// layar ini (dipanggil saat Monitoring dibuka).
+  void silenceVisibleWebAlarms() {
+    for (final o in [...state.orders, ...state.scheduled]) {
+      if (o.pickup != null) _silence(o.pickup!.pushTag);
     }
   }
 
@@ -189,6 +300,14 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
     }
   }
 
+  /// Terjadwal: jam ambil paling dekat di depan.
+  List<KitchenOrder> _byPickupTime(List<KitchenOrder> list) {
+    final out = [...list];
+    final far = DateTime(9999);
+    out.sort((a, b) => (a.pickup?.pickupAt ?? far).compareTo(b.pickup?.pickupAt ?? far));
+    return out;
+  }
+
   /// Terlama di depan. Pesanan tanpa `paid_at` (data lama) ditaruh paling akhir.
   List<KitchenOrder> _sorted(List<KitchenOrder> list) {
     final out = [...list];
@@ -204,6 +323,9 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
   }
 
   Future<void> _teardown() async {
+    _resync?.cancel();
+    _resync = null;
+    PushService.received.removeListener(_onPush);
     await _eventSub?.cancel();
     _eventSub = null;
     await _sse?.dispose();
@@ -225,5 +347,5 @@ final kitchenDisplayProvider = StateNotifierProvider.autoDispose<
   // punya branchId. Owner tanpa cabang aktif tidak boleh membuka layar ini
   // (halaman meminta pilih cabang dulu).
   final branchId = ref.watch(authProvider).branchId;
-  return KitchenDisplayNotifier(repo, branchId);
+  return KitchenDisplayNotifier(repo, branchId, silenceAlarm: (tag) => unawaited(PushService.cancelTag(tag)));
 });

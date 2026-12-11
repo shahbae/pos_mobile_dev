@@ -24,12 +24,20 @@ class KitchenRepository {
   KitchenRepository(this.api);
 
   /// Snapshot pesanan aktif — INI sumber kebenaran layar, bukan stream.
-  Future<List<KitchenOrder>> listActive({int? branchId}) async {
+  /// [withSkipped]: ikut memuat pesanan Ditinggal (revisi 21 Nov) dalam
+  /// satu permintaan; pemanggil memisahkannya menurut status.
+  /// [withScheduled]: ikut memuat pesanan web Terjadwal (Tahap 8). Snapshot
+  /// bawaan server tidak memuatnya, jadi harus diminta.
+  Future<List<KitchenOrder>> listActive({int? branchId, bool withSkipped = false, bool withScheduled = false}) async {
     try {
       final res = await api.dio.get(
         '/kds/orders',
         queryParameters: {
-          'status': kitchenActiveStatuses.join(','),
+          'status': [
+            if (withScheduled) kitchenStatusScheduled,
+            ...kitchenActiveStatuses,
+            if (withSkipped) kitchenStatusSkipped,
+          ].join(','),
           if (branchId != null) 'branch_id': branchId,
         },
       );
@@ -68,6 +76,40 @@ class KitchenRepository {
         default:
           throw _message(e, 'Gagal mengubah status pesanan');
       }
+    }
+  }
+
+  /// Web Pickup: pelanggan sudah mengambil. [plastics] = {plastic_id: qty}
+  /// (kantong saja; cup dan sealer sudah terpotong saat pesanan dibuat),
+  /// [sedotans] = {sedotan_id: qty}. Jumlah 0 tidak dikirim.
+  Future<void> completePickup(int pickupId, {Map<int, int> plastics = const {}, Map<int, int> sedotans = const {}}) =>
+      _pickupAction(pickupId, 'complete', {
+        'plastics': [
+          for (final e in plastics.entries)
+            if (e.value > 0) {'plastic_id': e.key, 'qty': e.value},
+        ],
+        'sedotans': [
+          for (final e in sedotans.entries)
+            if (e.value > 0) {'sedotan_id': e.key, 'qty': e.value},
+        ],
+      });
+
+  /// Web Pickup: pelanggan tidak datang. Hanya sesudah jam ambil lewat.
+  Future<void> markPickupNoShow(int pickupId) => _pickupAction(pickupId, 'no-show', null);
+
+  /// Web Pickup: pesanan tidak bisa dibuat (owner, SPV, leader). Omzetnya
+  /// keluar dan uangnya dikembalikan Finance.
+  Future<void> markPickupFailed(int pickupId, String reason) => _pickupAction(pickupId, 'fail', {'reason': reason});
+
+  /// Pesan galat server untuk tombol Web Pickup sudah kalimat siap tampil
+  /// (stok kantong kurang 422, sudah selesai / belum jam ambil 409, dst.).
+  Future<void> _pickupAction(int pickupId, String action, Map<String, dynamic>? body) async {
+    try {
+      await api.dio.post('/pickup-orders/$pickupId/$action', data: body);
+    } on DioException catch (e) {
+      debugPrint('[KitchenRepo] pickup $action($pickupId) ${e.response?.statusCode}: ${e.response?.data}');
+      if (e.response?.statusCode == 404) throw 'Pesanan web tidak ditemukan di cabang ini';
+      throw _message(e, 'Gagal memproses pesanan web');
     }
   }
 

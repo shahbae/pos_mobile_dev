@@ -1,19 +1,54 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:pos_mobile/core/auth/role_access.dart';
 import 'package:pos_mobile/data/models/dashboard_model.dart';
 import 'package:pos_mobile/data/models/dashboard_operational_model.dart';
+import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 import 'package:pos_mobile/presentation/providers/branch_provider.dart';
 import 'package:pos_mobile/presentation/providers/dashboard_operational_provider.dart';
+import 'package:pos_mobile/presentation/providers/kpi_provider.dart';
 import 'package:pos_mobile/presentation/widgets/branch_switch_sheet.dart';
+import 'package:pos_mobile/presentation/widgets/photo_checklist_card.dart';
+import 'package:pos_mobile/presentation/widgets/live_session_card.dart';
+import 'package:pos_mobile/presentation/widgets/courier_notice_card.dart';
+import 'package:pos_mobile/presentation/pages/kpi/directives_page.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 import 'package:pos_mobile/utils/currency.dart';
 
-class HomeTab extends ConsumerWidget {
+class HomeTab extends ConsumerStatefulWidget {
   const HomeTab({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends ConsumerState<HomeTab> {
+  /// Grafik Hari Ini dimuat ulang tiap menit selama Beranda terbuka (revisi
+  /// owner 8 Des, P8). Hanya saat Beranda di depan dan app tidak di latar.
+  Timer? _refresh;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (!mounted) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      if (ModalRoute.of(context)?.isCurrent == false) return;
+      ref.invalidate(dashboardProvider);
+    });
+  }
+
+  @override
+  void dispose() {
+    _refresh?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // Dashboard adaptif per-role (GET /dashboard, revisi BE 2026-06-29).
     final dashboardAsync = ref.watch(dashboardProvider);
 
@@ -23,6 +58,10 @@ class HomeTab extends ConsumerWidget {
         child: RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(dashboardProvider);
+            if (canUsePhotoChecklist(ref.read(authProvider).held)) ref.invalidate(myChecklistProvider);
+            if (canDoLive(ref.read(authProvider).held)) ref.invalidate(myLiveSessionsProvider);
+            if (canSeeDirectives(ref.read(authProvider).held)) ref.invalidate(myDirectivesProvider);
+            if (canSeeCourierNotice(ref.read(authProvider).held)) ref.invalidate(courierNoticeProvider);
           },
           child: Center(
             child: ConstrainedBox(
@@ -33,6 +72,14 @@ class HomeTab extends ConsumerWidget {
                 children: [
                   const _Header(),
                   const SizedBox(height: 14),
+                  // Ceklis foto shift ini yang belum terkirim (Tahap 6).
+                  const PhotoChecklistCard(),
+                  // Jadwal Live TikTok hari ini (revisi KPI 11 Nov, C3.4).
+                  const LiveSessionCard(),
+                  // Arahan SPV yang belum dikerjakan (leader, SPV-A2).
+                  const DirectivesCard(),
+                  // Besok semua kurir libur → ajukan pick up (leader, T2).
+                  const CourierNoticeCard(),
                   dashboardAsync.when(
                     data: (data) => _DashboardSections(data: data),
                     loading: () => const _DashboardSkeleton(),
@@ -57,12 +104,12 @@ class HomeTab extends ConsumerWidget {
 }
 
 /// Merangkai section dashboard sesuai data yang dikirim BE untuk role aktif.
-class _DashboardSections extends StatelessWidget {
+class _DashboardSections extends ConsumerWidget {
   final DashboardData data;
   const _DashboardSections({required this.data});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final sections = <Widget>[];
     final op = data.operational;
 
@@ -106,7 +153,10 @@ class _DashboardSections extends StatelessWidget {
 
     if (data.currentShift != null) {
       sections.add(const SizedBox(height: 12));
-      sections.add(_ShiftCard(shift: data.currentShift!));
+      sections.add(_ShiftCard(
+        shift: data.currentShift!,
+        showExpected: canSeeCashDifference(ref.watch(authProvider).held),
+      ));
     }
 
     // Rekap per-shift (kasir & leader). Hanya untuk rentang 1 hari (from == to);
@@ -164,6 +214,34 @@ class _DashboardSections extends StatelessWidget {
   }
 }
 
+/// Label interval grafik dari server.
+String chartIntervalLabel(String? interval) {
+  switch (interval) {
+    case '15min':
+      return 'per 15 menit';
+    case 'hour':
+      return 'per jam';
+    case '3hour':
+      return 'per 3 jam';
+  }
+  return (interval ?? '').toString();
+}
+
+/// Grafik per 15 menit (P8) berisi 96 titik sehari. Yang digambar hanya dari
+/// satu titik sebelum penjualan pertama sampai titik yang sedang berjalan,
+/// supaya jam kosong tengah malam tidak memipihkan garisnya. Tanpa penjualan
+/// sama sekali = daftar asli (kartu kosong tetap tampil seperti dulu).
+List<DashboardOperationalChartPoint> trimChartPoints(List<DashboardOperationalChartPoint> points, DateTime now) {
+  if (points.length <= 24) return points;
+  final first = points.indexWhere((p) => p.revenueTotalNum != 0 || p.transactionsTotal > 0);
+  if (first < 0) return const [];
+  var last = points.lastIndexWhere((p) => !p.time.isAfter(now));
+  final lastSale = points.lastIndexWhere((p) => p.revenueTotalNum != 0 || p.transactionsTotal > 0);
+  if (last < lastSale) last = lastSale;
+  final start = first > 0 ? first - 1 : 0;
+  return points.sublist(start, last + 1);
+}
+
 class _RevenueChartCard extends StatelessWidget {
   final String title;
   final DashboardOperationalChart? chart;
@@ -177,7 +255,7 @@ class _RevenueChartCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final points = chart?.points ?? const <DashboardOperationalChartPoint>[];
+    final points = trimChartPoints(chart?.points ?? const <DashboardOperationalChartPoint>[], DateTime.now());
     if (points.isEmpty) {
       return Container(
         width: double.infinity,
@@ -235,7 +313,7 @@ class _RevenueChartCard extends StatelessWidget {
     }
     if (maxValue <= 0) maxValue = 1;
 
-    final intervalText = (chart?.interval ?? '').toString();
+    final intervalText = chartIntervalLabel(chart?.interval);
     final primaryText = (primaryTransactionType ?? '').isEmpty
         ? null
         : primaryTransactionType!.toUpperCase();
@@ -458,6 +536,9 @@ class _Header extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final currentBranch = ref.watch(currentBranchProvider);
     final accent = Theme.of(context).colorScheme.primary;
+    // Owner & SPV memilih cabang sendiri. Role lain cabangnya ikut jadwal hari
+    // ini (31 Okt 2026): nama outletnya tetap tampil, tanpa pemilih.
+    final canSwitch = canSwitchBranch(ref.watch(authProvider).held);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -484,56 +565,60 @@ class _Header extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        InkWell(
-          borderRadius: BorderRadius.circular(999),
-          onTap: () => showBranchSwitchSheet(context),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            decoration: BoxDecoration(
-              color: currentBranch != null
-                  ? accent.withOpacity(0.08)
-                  : Colors.white,
-              border: Border.all(
+        if (canSwitch || currentBranch != null) ...[
+          const SizedBox(height: 10),
+          InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: canSwitch ? () => showBranchSwitchSheet(context) : null,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(
                 color: currentBranch != null
-                    ? accent.withOpacity(0.35)
-                    : AppTheme.borderLight,
-              ),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.store_outlined,
-                  size: 15,
+                    ? accent.withOpacity(0.08)
+                    : Colors.white,
+                border: Border.all(
                   color: currentBranch != null
-                      ? accent
-                      : AppTheme.textSecondary,
+                      ? accent.withOpacity(0.35)
+                      : AppTheme.borderLight,
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  currentBranch?.name ?? 'Pilih Cabang',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.store_outlined,
+                    size: 15,
                     color: currentBranch != null
                         ? accent
                         : AppTheme.textSecondary,
                   ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 16,
-                  color: currentBranch != null
-                      ? accent
-                      : AppTheme.textSecondary,
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Text(
+                    currentBranch?.name ?? 'Pilih Cabang',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: currentBranch != null
+                          ? accent
+                          : AppTheme.textSecondary,
+                    ),
+                  ),
+                  if (canSwitch) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 16,
+                      color: currentBranch != null
+                          ? accent
+                          : AppTheme.textSecondary,
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -1015,7 +1100,11 @@ class _HeadCell extends StatelessWidget {
 
 class _ShiftCard extends StatelessWidget {
   final DashboardShift shift;
-  const _ShiftCard({required this.shift});
+
+  /// Selisih hanya untuk leader ke atas dan finance (revisi owner 21 Nov
+  /// 2026, tutup shift buta). Kas Seharusnya tidak tampil lagi (8 Des, P1).
+  final bool showExpected;
+  const _ShiftCard({required this.shift, required this.showExpected});
 
   @override
   Widget build(BuildContext context) {
@@ -1031,7 +1120,7 @@ class _ShiftCard extends StatelessWidget {
           _lineRow('Modal Awal', formatRupiah(shift.openingCash)),
           _lineRow('Cash', formatRupiah(shift.cashSales)),
           _lineRow('Pengeluaran', '- ${formatRupiah(shift.totalExpense)}'),
-          _lineRow('Kas Seharusnya', formatRupiah(shift.expectedCash)),
+          // Kas Seharusnya dibuang untuk semua role (revisi owner 8 Des, P1).
           // Metode cash sudah ditampilkan sebagai baris "Cash" di atas
           // (cash_sales), jadi di rincian pembayaran cukup metode non-cash.
           ...shift.payments
@@ -1042,7 +1131,7 @@ class _ShiftCard extends StatelessWidget {
           // Terisi hanya setelah shift ditutup.
           if (shift.closingCash != null)
             _lineRow('Kas Akhir', formatRupiah(shift.closingCash!)),
-          if (shift.difference != null)
+          if (showExpected && shift.difference != null)
             _lineRow(
               'Selisih',
               formatRupiah(shift.difference!),

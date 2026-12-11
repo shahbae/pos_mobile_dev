@@ -17,6 +17,8 @@ class DashboardRepository {
       queryParameters: {
         if (from != null) 'from': fmt.format(from),
         if (to != null) 'to': fmt.format(to),
+        // Grafik Hari Ini per 15 menit (revisi owner 8 Des, P8).
+        'chart_interval': '15min',
       },
     );
 

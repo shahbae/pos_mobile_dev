@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pos_mobile/presentation/providers/reminder_block.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 import 'package:pos_mobile/data/models/product_transaction_model.dart';
 import 'package:pos_mobile/data/models/receipt_model.dart';
@@ -17,13 +18,17 @@ class TransactionSuccessPage extends ConsumerStatefulWidget {
   /// meminta apa pun ke server.
   final Receipt? localReceipt;
 
-  const TransactionSuccessPage({super.key, required this.response, this.localReceipt});
+  /// Pesanan jatah sendiri: sesudah selesai kembali ke Jatah Saya, bukan ke POS.
+  final bool ownAllowance;
+
+  const TransactionSuccessPage({super.key, required this.response, this.localReceipt, this.ownAllowance = false});
 
   @override
   ConsumerState<TransactionSuccessPage> createState() => _TransactionSuccessPageState();
 }
 
-class _TransactionSuccessPageState extends ConsumerState<TransactionSuccessPage> {
+class _TransactionSuccessPageState extends ConsumerState<TransactionSuccessPage>
+    with ReminderPaymentHold {
   bool _hasDefaultPrinter = false;
   bool _attempted = false;
 
@@ -71,7 +76,8 @@ class _TransactionSuccessPageState extends ConsumerState<TransactionSuccessPage>
   /// `invalidateAfterTransaction` (katalog + penanda stok) yang sudah dipicu
   /// dari checkout saat transaksi tercatat.
   void _finish() {
-    Navigator.of(context).pop();
+    final nav = Navigator.of(context)..pop();
+    if (widget.ownAllowance && nav.canPop()) nav.pop();
   }
 
   void _openManualPrint() {
@@ -253,7 +259,7 @@ class _TransactionSuccessPageState extends ConsumerState<TransactionSuccessPage>
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      "Atur printer default di Pengaturan untuk cetak otomatis.",
+                      "Atur printer default di Setting → Perangkat Cetak untuk cetak otomatis.",
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                     ),
@@ -270,8 +276,8 @@ class _TransactionSuccessPageState extends ConsumerState<TransactionSuccessPage>
                         elevation: 8,
                         shadowColor: AppTheme.brandBlue.withOpacity(0.4),
                       ),
-                      child: const Text(
-                        "Selesai & Transaksi Baru",
+                      child: Text(
+                        widget.ownAllowance ? "Selesai" : "Selesai & Transaksi Baru",
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                       ),
                     ),

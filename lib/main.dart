@@ -7,13 +7,16 @@ import 'package:intl/intl.dart';
 
 import 'package:pos_mobile/core/auth/role_access.dart';
 import 'package:pos_mobile/data/services/app_identity.dart';
+import 'package:pos_mobile/data/services/push_service.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 import 'package:pos_mobile/presentation/pages/attendance/attendance_page.dart';
 import 'package:pos_mobile/presentation/pages/dashboard/dashboard_page.dart';
 import 'package:pos_mobile/presentation/pages/login_page.dart';
 import 'package:pos_mobile/presentation/widgets/app_update_gate.dart';
-import 'package:pos_mobile/presentation/widgets/attendance_gate.dart';
+import 'package:pos_mobile/presentation/widgets/auto_checkout_watcher.dart';
+import 'package:pos_mobile/presentation/widgets/push_binder.dart';
+import 'package:pos_mobile/presentation/widgets/reminder_gate.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,6 +28,11 @@ void main() async {
   Intl.defaultLocale = 'id_ID';
   // Sebelum permintaan API pertama: setiap permintaan membawa versi app ini.
   await AppIdentity.load();
+  // Notifikasi push (Tahap 4). Tanpa google-services.json (flavor prod
+  // sebelum terdaftar) app tetap jalan, hanya tanpa push.
+  await PushService.init();
+  // Sebelum runApp: harus mendahului pengamat Back milik MaterialApp.
+  WidgetsBinding.instance.addObserver(ReminderBackGuard.instance);
 
   runApp(const ProviderScope(child: MyApp()));
 }
@@ -47,16 +55,22 @@ class MyApp extends ConsumerWidget {
         // orang yang sedang berusaha masuk tidak perlu disodori dialog lebih
         // dulu. Pembaruan WAJIB muncul di keduanya (lihat AppUpdateGate).
         //
-        // Kasir terkunci mengikuti absensinya: belum absen masuk / sudah absen
-        // pulang → hanya Absensi. Owner, supervisor & leader bebas (hotfix
-        // 19 Okt 2026), dibaca dari seluruh role yang dipegang.
-        page = AppUpdateGate(
-          offerOptional: true,
-          child: isAttendanceOnly(auth.role)
-              ? const AttendancePage(isRoot: true)
-              : requiresAttendanceGate(auth.held)
-                  ? const AttendanceGate(child: DashboardPage())
+        // Tidak ada lagi kunci layar absensi (revisi owner 21 Nov 2026): semua
+        // akun langsung masuk. Yang dikunci hanya Buka Shift sampai orangnya
+        // absen masuk (ShiftPage + POST /shifts).
+        //
+        // PushBinder mendaftarkan token notifikasi dan membuka tujuan
+        // ketukannya; ia hidup selama sesi ini saja.
+        page = PushBinder(
+          child: AppUpdateGate(
+            offerOptional: true,
+            // Absen pulang otomatis → app keluar sendiri (revisi owner 26 Nov 2026).
+            child: AutoCheckoutWatcher(
+              child: isAttendanceOnly(auth.role)
+                  ? const AttendancePage(isRoot: true)
                   : const DashboardPage(),
+            ),
+          ),
         );
         break;
 
@@ -73,6 +87,10 @@ class MyApp extends ConsumerWidget {
       key: ValueKey(auth.status),
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
+      // Blok reminder di atas seluruh halaman, termasuk dialog.
+      builder: auth.status == AuthStatus.authenticated
+          ? (_, child) => ReminderGate(child: child ?? const SizedBox.shrink())
+          : null,
       home: page,
     );
   }

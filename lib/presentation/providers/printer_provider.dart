@@ -232,6 +232,8 @@ class PrinterNotifier extends StateNotifier<PrinterState> {
     required String mac,
     required String name,
     required Receipt receipt,
+    String? banner,
+    List<String> bannerLines = const [],
   }) async {
     try {
       if (!await _ensureConnected(mac, name)) return false;
@@ -245,6 +247,8 @@ class PrinterNotifier extends StateNotifier<PrinterState> {
         openDrawer: config.openDrawer && receipt.isCashPayment,
         drawerPin: config.posDrawerPin,
         hasCutter: config.hasCutter,
+        banner: banner,
+        bannerLines: bannerLines,
       );
       state = state.copyWith(
         phase: PrinterPhase.idle,

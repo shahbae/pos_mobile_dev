@@ -156,7 +156,41 @@ class ExpenseDetailPage extends ConsumerWidget {
             ),
             child: Column(
               children: [
+                if (exp.approvalLabel.isNotEmpty) ...[
+                  _infoRow(
+                    exp.isRejected ? Icons.block_rounded : Icons.hourglass_top_rounded,
+                    "Status ACC SPV",
+                    exp.isRejected
+                        ? 'Ditolak${exp.approvalNote.isEmpty ? '' : ': ${exp.approvalNote}'}. Uangnya harus kembali ke laci dan ikut disetor; ubah pengeluaran ini untuk mengajukan ulang.'
+                        : 'Menunggu ACC: melewati batas pengeluaran ${exp.limitGroup == expenseGroupDaily ? 'Grup A (harian)' : exp.limitGroup == expenseGroupMonthly ? 'Grup B (bulanan)' : 'outlet'}. '
+                            'Dinilai ulang otomatis; kalau omzet sudah cukup, lolos sendiri. Sampai disetujui, uangnya dianggap masih di laci.',
+                  ),
+                  const Divider(height: 28),
+                ],
+                if (exp.isAutoApproved) ...[
+                  _infoRow(Icons.verified_outlined, "Status ACC", 'Otomatis. ${exp.approvalNote}'),
+                  const Divider(height: 28),
+                ],
+                if (exp.limitGroup.isNotEmpty && exp.limitPagu != null) ...[
+                  _infoRow(
+                    Icons.speed_rounded,
+                    "Batas pengeluaran",
+                    '${exp.limitGroup == expenseGroupDaily ? 'Grup A (harian)' : 'Grup B (bulanan)'} · akumulasi ${formatRupiah(exp.limitAccum ?? 0)} dari batas ${formatRupiah(exp.limitPagu!)} saat dicatat',
+                  ),
+                  const Divider(height: 28),
+                ],
                 _infoRow(Icons.calendar_today_outlined, "Tanggal Pengeluaran", _fmtDate(exp.expenseDate)),
+                const Divider(height: 28),
+                Consumer(
+                  builder: (context, ref, _) => _infoRow(
+                    Icons.receipt_long_outlined,
+                    "Jenis Biaya",
+                    costTypeName(ref.watch(costTypesProvider).valueOrNull ?? const [], exp.costTypeId) ??
+                        (exp.costTypeId == null
+                            ? 'Belum dipilih'
+                            : (exp.costTypeName.isNotEmpty ? '${exp.costTypeName} (sudah dihapus)' : '#${exp.costTypeId}')),
+                  ),
+                ),
                 const Divider(height: 28),
                 _infoRow(Icons.category_outlined, "Kategori", _categoryLabel(exp.category)),
                 const Divider(height: 28),

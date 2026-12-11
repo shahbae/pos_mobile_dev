@@ -5,6 +5,8 @@
 /// gudang. Keduanya tidak bisa dibatalkan.
 library;
 
+import 'dart:typed_data';
+
 import 'package:pos_mobile/data/models/stock_pack_model.dart';
 
 class Shipment {
@@ -16,10 +18,16 @@ class Shipment {
   /// `shipped` | `received` | `rejected` | `cancelled`.
   final String status;
 
-  // Tidak ada data kurir: kolomnya sudah dibuang dari surat jalan di BE, jadi
-  // tidak ada yang bisa dibaca maupun ditampilkan. `shipperName` di bawah
-  // sudah menjawab "siapa yang melepas barangnya".
+  /// `shipperName` = siapa yang melepas barangnya dari gudang.
   final String? shipperName;
+
+  /// Revisi 8 Des (T2, T1, R3): kurir pengantar, pick up (outlet mengambil
+  /// sendiri), foto barang saat berangkat (kurir) dan saat diterima (outlet,
+  /// wajib sebelum Terima). Foto hanya terisi dari endpoint detail.
+  final String? courierName;
+  final bool pickup;
+  final String? shipPhotoUrl;
+  final String? receivePhotoUrl;
   final String? shippedAt;
   final String? receivedAt;
   final String? rejectedReason;
@@ -45,6 +53,10 @@ class Shipment {
     required this.stockRequestId,
     required this.status,
     this.shipperName,
+    this.courierName,
+    this.pickup = false,
+    this.shipPhotoUrl,
+    this.receivePhotoUrl,
     this.shippedAt,
     this.receivedAt,
     this.rejectedReason,
@@ -89,6 +101,10 @@ class Shipment {
       stockRequestId: _toInt(j['stock_request_id']),
       status: j['status']?.toString() ?? 'shipped',
       shipperName: _nestedName(j['shipper']),
+      courierName: _nestedName(j['courier']),
+      pickup: j['pickup'] == true,
+      shipPhotoUrl: _nonEmpty(j['ship_photo_url']),
+      receivePhotoUrl: _nonEmpty(j['receive_photo_url']),
       shippedAt: j['shipped_at']?.toString(),
       receivedAt: j['received_at']?.toString(),
       rejectedReason: j['rejected_reason']?.toString(),
@@ -123,6 +139,21 @@ class ShipmentLine {
   /// (atau BE lama yang belum mengirimnya).
   final StockPack? pack;
 
+  /// Bagian yang rusak / kedaluwarsa saat diterima (Tahap 7, PRD-C2), dalam
+  /// satuan dasar. Tidak masuk stok outlet.
+  final double damagedQty;
+  final double expiredQty;
+  final String? damagePhotoUrl;
+
+  /// Jumlah yang diketik leader saat menerima (revisi KPI 11 Nov, L2.B),
+  /// satuan dasar. Null untuk kiriman yang belum diterima atau BE lama.
+  final double? receivedQty;
+
+  /// `pending` = berbeda dari surat jalan lebih dari batas, menunggu SPV;
+  /// `input_error` = SPV memutus salah input; `real_diff` = memang selisih;
+  /// kosong = sama.
+  final String receiveDiffStatus;
+
   ShipmentLine({
     required this.id,
     required this.itemType,
@@ -133,7 +164,30 @@ class ShipmentLine {
     this.unitCost = 0,
     this.subtotal = 0,
     this.pack,
+    this.damagedQty = 0,
+    this.expiredQty = 0,
+    this.damagePhotoUrl,
+    this.receivedQty,
+    this.receiveDiffStatus = '',
   });
+
+  bool get hasDamage => damagedQty > 0 || expiredQty > 0;
+
+  /// Jumlah diterima berbeda dari yang dikirim.
+  bool get receivedDiffers => receivedQty != null && (receivedQty! - qty).abs() > 1e-6;
+
+  String get receiveDiffLabel {
+    switch (receiveDiffStatus) {
+      case 'pending':
+        return 'Selisih menunggu SPV';
+      case 'input_error':
+        return 'SPV: salah input';
+      case 'real_diff':
+        return 'SPV: memang selisih';
+      default:
+        return '';
+    }
+  }
 
   String get displayName => name.isNotEmpty ? name : '$itemType #$itemId';
 
@@ -163,8 +217,18 @@ class ShipmentLine {
       unitCost: _toDouble(j['unit_cost']),
       subtotal: _toDouble(j['subtotal']),
       pack: StockPack.tryFrom(j['pack']),
+      damagedQty: _toDouble(j['damaged_qty']),
+      expiredQty: _toDouble(j['expired_qty']),
+      damagePhotoUrl: (j['damage_photo_url']?.toString().isNotEmpty ?? false) ? j['damage_photo_url'].toString() : null,
+      receivedQty: j['received_qty'] == null ? null : _toDouble(j['received_qty']),
+      receiveDiffStatus: j['receive_diff_status']?.toString() ?? '',
     );
   }
+}
+
+String? _nonEmpty(dynamic v) {
+  final s = v?.toString().trim() ?? '';
+  return s.isEmpty ? null : s;
 }
 
 String? _nestedName(dynamic v) {
@@ -187,4 +251,96 @@ double _toDouble(dynamic v) {
   if (v == null) return 0;
   if (v is num) return v.toDouble();
   return double.tryParse(v.toString()) ?? 0;
+}
+
+// ---------------------------------------------------------------- terima
+
+/// Isian satu baris saat menerima: jumlah yang benar-benar diterima (revisi
+/// KPI 11 Nov, L2.B) dan bagian yang rusak/kedaluwarsa (Tahap 7, PRD-C2).
+///
+/// Diisi dalam KEMASAN bila barangnya punya kemasan ("2 botol"), selain itu
+/// dalam satuan dasar. Yang dikirim ke server selalu satuan dasar.
+class ReceiveLineInput {
+  final ShipmentLine line;
+
+  /// Jumlah diterima yang diketik leader, satuan isian. Null = belum diisi
+  /// (wajib sebelum Terima).
+  final double? received;
+  final double damaged;
+  final double expired;
+
+  /// Foto bukti, sudah dibaca ke memori. Wajib bila ada yang rusak/expired.
+  final Uint8List? photo;
+
+  const ReceiveLineInput({required this.line, this.received, this.damaged = 0, this.expired = 0, this.photo});
+
+  ReceiveLineInput copyWith({
+    double? received,
+    bool clearReceived = false,
+    double? damaged,
+    double? expired,
+    Uint8List? photo,
+    bool clearPhoto = false,
+  }) =>
+      ReceiveLineInput(
+        line: line,
+        received: clearReceived ? null : (received ?? this.received),
+        damaged: damaged ?? this.damaged,
+        expired: expired ?? this.expired,
+        photo: clearPhoto ? null : (photo ?? this.photo),
+      );
+
+  /// Isi satu satuan isian dalam satuan dasar: isi kemasan, atau 1.
+  double get factor {
+    final b = line.pack?.baseQty ?? 0;
+    return b > 0 ? b : 1;
+  }
+
+  /// Nama satuan isian ("botol", "ml").
+  String get inputUnit {
+    final n = line.pack?.name.trim() ?? '';
+    return (line.pack?.baseQty ?? 0) > 0 && n.isNotEmpty ? n.replaceFirst(RegExp(r'^1\s*(?=[^\d\s])'), '') : line.unit;
+  }
+
+  /// Jumlah kiriman dalam satuan isian.
+  double get shippedInInput => line.qty / factor;
+
+  double get damagedBase => damaged * factor;
+  double get expiredBase => expired * factor;
+  bool get hasDamage => damaged > 0 || expired > 0;
+
+  /// Jumlah diterima dalam satuan dasar; belum diisi = dianggap sama dengan
+  /// yang dikirim (hanya untuk tampilan; Terima menahannya).
+  double get receivedBase => received == null ? line.qty : received! * factor;
+
+  /// Diketik dan berbeda dari surat jalan.
+  bool get differs => received != null && (receivedBase - line.qty).abs() > 1e-6;
+
+  /// Yang masuk stok outlet, satuan dasar.
+  double get acceptedBase {
+    final v = receivedBase - damagedBase - expiredBase;
+    return v < 0 ? 0 : v;
+  }
+
+  bool get exceeds => damagedBase + expiredBase > receivedBase + 1e-6;
+  bool get needsPhoto => hasDamage && photo == null;
+}
+
+/// Apa yang menahan Terima, sebagai kalimat.
+List<String> receiveProblems(List<ReceiveLineInput> lines) => [
+  for (final l in lines)
+    if (l.received == null)
+      '${l.line.displayName}: isi jumlah yang diterima.'
+    else if (l.received! < 0 || l.damaged < 0 || l.expired < 0)
+      '${l.line.displayName}: jumlah tidak boleh minus.'
+    else if (l.exceeds)
+      '${l.line.displayName}: rusak + kedaluwarsa melebihi yang diterima.'
+    else if (l.needsPhoto)
+      '${l.line.displayName}: ambil foto barang yang rusak/kedaluwarsa.',
+];
+
+/// Angka satuan dasar sebagai teks desimal untuk server ("2", "1.5").
+String receiveQtyParam(double v) {
+  final r = (v * 10000).roundToDouble() / 10000;
+  return r == r.roundToDouble() ? r.toStringAsFixed(0) : r.toString();
 }

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -42,22 +44,74 @@ class ShipmentRepository {
     }
   }
 
-  /// Menerima seluruh kiriman. Tidak ada isian jumlah — outlet menerima
-  /// seluruhnya atau menolak seluruhnya.
+  /// Menerima kiriman.
   ///
   /// Stok outlet naik di sini, dan permintaan aslinya jadi selesai.
   ///
   /// [revision] = revisi yang sedang dilihat. Gudang boleh mengubah isi
   /// kiriman sebelum diterima (revisi 17 Okt 2026); server menolak (409) bila
   /// layar ini memuat isi yang lama.
-  Future<void> receive(int id, {int? revision}) async {
+  ///
+  /// [lines] = isian tiap baris. Semua baris membawa `received_qty` (revisi
+  /// KPI 11 Nov, L2.B: jumlah yang diketik leader; berbeda dari surat jalan
+  /// lebih dari batas = antrean Selisih Terima SPV). Baris yang rusak/
+  /// kedaluwarsa (Tahap 7, PRD-C2) ikut membawa jumlahnya, dan bila ada
+  /// dikirim multipart dengan foto `photo_<id baris>`; bagian itu tidak masuk
+  /// stok outlet. Tanpa kerusakan dikirim JSON.
+  Future<void> receive(int id, {int? revision, List<ReceiveLineInput> lines = const []}) async {
+    final damaged = lines.where((d) => d.hasDamage).toList();
+    final body = [
+      for (final d in lines)
+        {
+          'id': d.line.id,
+          if (d.received != null) 'received_qty': receiveQtyParam(d.receivedBase),
+          if (d.hasDamage) 'damaged_qty': receiveQtyParam(d.damagedBase),
+          if (d.hasDamage) 'expired_qty': receiveQtyParam(d.expiredBase),
+        },
+    ];
     try {
+      if (damaged.isEmpty) {
+        await api.dio.post(
+          '/shipments/$id/receive',
+          data: {'revision': ?revision, if (body.isNotEmpty) 'lines': body},
+        );
+        return;
+      }
+      final form = FormData.fromMap({
+        if (revision != null) 'revision': '$revision',
+        'lines': jsonEncode(body),
+      });
+      for (final d in damaged) {
+        form.files.add(MapEntry(
+          'photo_${d.line.id}',
+          MultipartFile.fromBytes(d.photo!, filename: 'rusak-$id-${d.line.id}.jpg'),
+        ));
+      }
       await api.dio.post(
         '/shipments/$id/receive',
-        data: {if (revision != null) 'revision': revision},
+        data: form,
+        options: Options(contentType: 'multipart/form-data', sendTimeout: const Duration(seconds: 90)),
       );
     } on DioException catch (e) {
       throw _msg(e, 'Gagal menerima kiriman');
+    }
+  }
+
+  /// Foto barang saat diterima (revisi 8 Des R3) — wajib sebelum [receive];
+  /// tanpa foto server membalas 422 `receive_photo_required`. Boleh diulang:
+  /// foto terakhir yang dipakai.
+  Future<void> uploadReceivePhoto(int id, Uint8List bytes) async {
+    try {
+      final form = FormData.fromMap({
+        'photo': MultipartFile.fromBytes(bytes, filename: 'terima-$id.jpg'),
+      });
+      await api.dio.post(
+        '/shipments/$id/receive-photo',
+        data: form,
+        options: Options(contentType: 'multipart/form-data', sendTimeout: const Duration(seconds: 90)),
+      );
+    } on DioException catch (e) {
+      throw _msg(e, 'Gagal mengunggah foto terima');
     }
   }
 
@@ -75,6 +129,9 @@ class ShipmentRepository {
     final data = e.response?.data;
     final m = (data is Map) ? (data['message'] ?? data['error']) : null;
     final raw = m?.toString();
+    if ((data is Map) && data['code']?.toString() == 'receive_photo_required') {
+      return 'Foto barang yang diterima dulu, baru tekan Terima.';
+    }
     final friendly = _friendly(raw, e.response?.statusCode);
     if (friendly != null) return friendly;
     return raw ?? '$fallback (${e.response?.statusCode ?? e.message})';
@@ -106,6 +163,11 @@ class ShipmentRepository {
     // pesan BE di alur ini yang masih berbahasa Inggris dan tidak menyebut
     // sebabnya. Menampilkannya apa adanya membuat kasir mengira dirinya salah
     // pencet, padahal ini kesalahan di sisi server yang tidak bisa dia benahi.
+    // 400 dengan kalimat yang jelas (mis. "foto wajib untuk barang
+    // rusak/expired") ditampilkan apa adanya.
+    if (statusCode == 400 && lower != null && lower.isNotEmpty && lower != 'invalid request') {
+      return raw;
+    }
     if (statusCode == 400) {
       return 'Kiriman ini ditolak server dan bukan karena kesalahanmu. '
           'Muat ulang dulu; kalau masih sama, laporkan ke admin gudang.';

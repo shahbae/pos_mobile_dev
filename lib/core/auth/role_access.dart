@@ -28,6 +28,7 @@ enum AppFeature {
   stockRequest, // /stock-requests (Permintaan Stok ke gudang)
   shipment, // /shipments (Kiriman Gudang — terima / tolak)
   expenses, // /expenses (Pengeluaran)
+  branchWaste, // /branch-wastes (Catat Waste outlet; BE: owner, leader, karyawan)
   shift, // /shifts (Shift Kasir)
   attendance, // /attendance/check-in|out (Absensi)
   kitchenDisplay, // /kds/stream, /kds/orders (Monitoring Pesanan / KDS)
@@ -58,6 +59,7 @@ Set<AppFeature> featuresForRole(String? role) {
         AppFeature.stockRequest,
         AppFeature.shipment,
         AppFeature.expenses,
+        AppFeature.branchWaste,
         AppFeature.shift,
         AppFeature.kitchenDisplay,
       };
@@ -110,6 +112,7 @@ Set<AppFeature> featuresForRole(String? role) {
         AppFeature.stockRequest,
         AppFeature.shipment,
         AppFeature.expenses,
+        AppFeature.branchWaste,
         AppFeature.shift,
         AppFeature.attendance,
         AppFeature.kitchenDisplay,
@@ -121,30 +124,21 @@ Set<AppFeature> featuresForRole(String? role) {
       return {
         AppFeature.attendance,
       };
-    case 'kasir':
-      // Fokus POS, shift, transaksi, absensi. + dashboard (GET /dashboard
-      // adaptif: section current_shift + recent_transactions).
-      // + audit stok (revisi BE 2026-08-03 §4): kasir input hitung fisik,
-      //   approve tetap milik owner/supervisor.
+    case 'karyawan':
+      // POS + shift + absensi + riwayat transaksi + dashboard adaptif.
+      // CATATAN: matriks (baris 243) menandai GET /transactions ❌ untuk
+      // karyawan, tapi per arahan user karyawan boleh akses transaksi.
+      // + audit stok (Tahap 1 SDM): karyawan bertugas kasir menggantikan role
+      // kasir, termasuk opname. Role kasir sendiri sudah dihapus (revisi uji
+      // manual 31 Okt 2026). Hari yang ia bertugas penyaji saja, menu kasir
+      // ditutup lewat [cashierDutyFeatures].
       return {
         AppFeature.dashboard,
         AppFeature.pos,
         AppFeature.transactions,
         AppFeature.stockAudit,
-        AppFeature.shift,
-        AppFeature.attendance,
-        AppFeature.kitchenDisplay,
-      };
-    case 'karyawan':
-      // POS + shift + absensi + riwayat transaksi + dashboard adaptif.
-      // CATATAN: matriks (baris 243) menandai GET /transactions ❌ untuk
-      // karyawan, tapi per arahan user karyawan boleh akses transaksi.
-      // TANPA audit stok: BE 2026-08-08 §3 mencabut seluruh akses opname
-      // karyawan (sebelumnya boleh input per revisi 2026-08-03 §4).
-      return {
-        AppFeature.dashboard,
-        AppFeature.pos,
-        AppFeature.transactions,
+        // Waste dicatat kasir maupun penyaji (tidak masuk cashierDutyFeatures).
+        AppFeature.branchWaste,
         AppFeature.shift,
         AppFeature.attendance,
         AppFeature.kitchenDisplay,
@@ -168,10 +162,11 @@ Set<AppFeature> featuresForRole(String? role) {
 ///
 /// `finance` dikeluarkan (revisi 18 Sep 2026): finance kini absen di gudang
 /// lewat app Gudang, dengan lokasi gudang. Dulu dia masuk ke sini hanya untuk
-/// absensi. Selain lima role ini (mis. karyawan) ditolak masuk.
+/// absensi. `karyawan` masuk sejak Tahap 1 SDM dan menggantikan role `kasir`
+/// (dihapus 31 Okt 2026); tugas kasir/penyajinya diambil dari jadwal.
 const allowedAppRoles = {
   'owner',
-  'kasir',
+  'karyawan',
   'supervisor',
   'leader',
   'produksi',
@@ -202,34 +197,211 @@ bool isAttendanceOnly(String? role) {
   return f.length == 1 && f.contains(AppFeature.attendance);
 }
 
+/// Role lama `kasir` dihapus (revisi uji manual 31 Okt 2026); pemegangnya
+/// dimigrasi ke `karyawan` oleh server. Token yang terbit sebelum migrasi masih
+/// membawanya — dibaca sebagai `karyawan`, sama seperti di server.
+String? upgradeLegacyRole(String? role) {
+  final r = role?.trim().toLowerCase();
+  return r == 'kasir' ? 'karyawan' : r;
+}
+
+/// [upgradeLegacyRole] untuk seluruh daftar, tanpa dobel.
+List<String> upgradeLegacyRoles(Iterable<String> roles) => {
+      for (final r in roles)
+        if (r.trim().isNotEmpty) upgradeLegacyRole(r)!,
+    }.toList();
+
 /// Seluruh role yang dipegang user, huruf kecil. `roles` dari `/me` atau token;
 /// kosong (token sebelum multi-role) → jatuh ke role utama.
 Set<String> heldRoles(String? role, Iterable<String> roles) {
-  final held = {
-    for (final r in roles)
-      if (r.trim().isNotEmpty) r.trim().toLowerCase(),
-  };
-  final primary = role?.trim().toLowerCase();
+  final held = upgradeLegacyRoles(roles).toSet();
+  final primary = upgradeLegacyRole(role);
   if (held.isEmpty && primary != null && primary.isNotEmpty) held.add(primary);
   return held;
 }
 
-/// Role yang membebaskan dari kunci absensi, apa pun role lain yang ikut
-/// dipegang.
-const _attendanceGateExempt = {'owner', 'supervisor', 'leader'};
+/// Role yang membuat seseorang bukan "karyawan murni", apa pun role lain yang
+/// ikut dipegang.
+const _crewOnlyExempt = {'owner', 'supervisor', 'leader'};
 
-/// Aplikasi terkunci mengikuti absensi: sebelum absen masuk dan sesudah absen
-/// pulang, yang terbuka hanya halaman Absensi.
+/// Karyawan murni: memegang karyawan dan tidak memegang owner/supervisor/
+/// leader. Dipakai untuk memilih pesan "belum ada jadwal" di halaman Absensi.
 ///
-/// Hanya kasir (hotfix 19 Okt 2026; revisi 17 Okt mengunci semua yang ikut
-/// absen). Owner, supervisor dan leader bebas — juga kalau dia sekaligus kasir.
-/// Karena itu yang dibaca seluruh role, bukan role utama: finance mengalahkan
-/// leader di urutan role utama, jadi finance + leader + kasir akan terbaca
-/// "finance" dan aturannya meleset.
-bool requiresAttendanceGate(Iterable<String> held) {
-  final roles = held.map((r) => r.trim().toLowerCase()).toSet();
-  return roles.contains('kasir') && roles.intersection(_attendanceGateExempt).isEmpty;
+/// Dulu ini juga kunci layar absensi (revisi 17 Okt, hotfix 19 Okt). Revisi
+/// owner 21 Nov 2026 membuang kunci itu: semua akun boleh masuk aplikasi; yang
+/// dikunci hanya buka shift (lihat [mustCheckInToOpenShift]). Yang dibaca
+/// seluruh role, bukan role utama: finance mengalahkan leader di urutan role
+/// utama, jadi finance + leader + karyawan akan terbaca "finance".
+bool isCrewOnly(Iterable<String> held) {
+  final roles = _norm(held);
+  return roles.contains('karyawan') && roles.intersection(_crewOnlyExempt).isEmpty;
 }
+
+/// Buka shift wajib sudah absen masuk (revisi owner 21 Nov 2026): semua akun
+/// selain owner, termasuk leader dan supervisor. Cermin `POST /shifts` yang
+/// menolak 403 `check_in_required`.
+bool mustCheckInToOpenShift(Iterable<String> held) => !_norm(held).contains('owner');
+
+/// Audit Stok tanpa absen masuk (revisi owner 8 Des, P5): owner, leader, SPV.
+/// Cermin `DutyGate.RequireUnless(leader, supervisor)` di rute /stock-audits.
+/// Menu kerja lain (Kasir, Catat Waste, Retur Stok, Ceklis Foto) tetap
+/// terkunci.
+bool canAuditWithoutCheckIn(Iterable<String> held) =>
+    _norm(held).intersection(const {'owner', 'leader', 'supervisor'}).isNotEmpty;
+
+/// Boleh melihat Kas Seharusnya dan Selisih (revisi owner 21 Nov 2026, tutup
+/// shift buta): owner, supervisor, leader, finance. Kasir hanya mengisi kas
+/// fisik; selisihnya dibaca leader dan finance.
+bool canSeeCashDifference(Iterable<String> held) =>
+    _norm(held).intersection(const {'owner', 'supervisor', 'leader', 'finance'}).isNotEmpty;
+
+Set<String> _norm(Iterable<String> held) => upgradeLegacyRoles(held).toSet();
+
+/// Owner & supervisor: hak penuh di semua cabang.
+bool isOwnerLevel(Iterable<String> held) =>
+    _norm(held).intersection(const {'owner', 'supervisor'}).isNotEmpty;
+
+/// Boleh menandai pesanan Web Pickup "Gagal sistem" (Tahap 8): owner, SPV,
+/// leader. Cermin `POST /pickup-orders/:id/fail`.
+bool canMarkPickupFailed(Iterable<String> held) =>
+    _norm(held).intersection(const {'owner', 'supervisor', 'leader'}).isNotEmpty;
+
+/// Boleh memilih cabang sendiri (menu Ganti Cabang): hanya owner & SPV
+/// (revisi uji manual 31 Okt 2026). Cabang kerja role lain mengikuti jadwal
+/// hari ini dan app pindah sendiri sesudah absen masuk; menu itu bagi mereka
+/// hanya sumber 403.
+bool canSwitchBranch(Iterable<String> held) => isOwnerLevel(held);
+
+/// Pesan saat token belum membawa cabang, untuk yang tidak bisa memilih
+/// cabang sendiri.
+const kNoOutletTodayMsg = 'Belum ada jadwal di outlet hari ini. Absen masuk dulu atau hubungi leader.';
+
+/// Pesan "belum ada cabang" yang sesuai untuk orang ini.
+String branchRequiredMessage(Iterable<String> held) =>
+    canSwitchBranch(held) ? 'Pilih cabang aktif dulu lewat menu Ganti Cabang.' : kNoOutletTodayMsg;
+
+/// Karyawan yang menunya mengikuti tugas hari ini (Tahap 1 SDM). Cerminan
+/// `dutyGated` di BE: memegang karyawan tanpa role lain. Dulu pemegang role
+/// kasir dilewati; role itu dihapus 31 Okt 2026, sehingga penyaji tidak lagi
+/// bisa membuka POS hanya karena rolenya belum dimigrasi.
+bool isDutyGated(Iterable<String> held) {
+  final roles = _norm(held);
+  return roles.contains('karyawan') &&
+      roles.intersection(const {
+        'owner',
+        'supervisor',
+        'finance',
+        'leader',
+        'admin_produksi',
+        'produksi',
+      }).isEmpty;
+}
+
+/// Menu kasir: ditutup untuk karyawan yang hari ini hanya bertugas penyaji.
+/// Monitoring pesanan tetap terbuka untuk semua tugas. Audit Stok tidak lagi
+/// di sini: sejak revisi owner 26 Nov 2026 penyaji ikut audit.
+const cashierDutyFeatures = {
+  AppFeature.pos,
+  AppFeature.shift,
+  AppFeature.transactions,
+};
+
+/// Fitur hari ini: fitur role utama, dikurangi menu kasir bila [cashierDuty]
+/// false (tugas hari ini di cabang ini hanya penyaji). Null = tidak diketahui
+/// atau tidak ada jadwal di cabang ini → tidak dikurangi; server tetap menolak
+/// bila memang tidak boleh.
+Set<AppFeature> featuresForToday(String? role, Iterable<String> held, {bool? cashierDuty}) {
+  final f = featuresForRole(role);
+  if (cashierDuty == false && isDutyGated(held)) return f.difference(cashierDutyFeatures);
+  return f;
+}
+
+/// Boleh menandai lembur: leader (outletnya, termasuk dirinya), SPV, owner.
+bool canMarkOvertime(Iterable<String> held) =>
+    _norm(held).intersection(const {'owner', 'supervisor', 'leader'}).isNotEmpty;
+
+/// Boleh membaca riwayat izin keluar: owner, SPV (semua), leader (cabangnya).
+bool canSeeLeaveOuts(Iterable<String> held) => canMarkOvertime(held);
+
+/// Punya slip gaji & boleh mengajukan pinjaman (Tahap 2 SDM): semua role
+/// kecuali owner — owner bukan karyawan. Cermin `Request` di loan_service.go
+/// dan `/me/payslips` di BE. Owner yang juga memegang role lain tetap ikut.
+bool canUsePayroll(Iterable<String> held) => _norm(held)
+    .intersection(const {
+      'supervisor',
+      'leader',
+      'finance',
+      'karyawan',
+      'produksi',
+      'admin_produksi',
+    })
+    .isNotEmpty;
+
+/// Boleh menyerahkan pinjaman tunai dari laci (`loanCashier` di BE). Karyawan
+/// penyaji tetap ditolak BE (RequireCashierDuty); menunya ikut [AppFeature.shift].
+bool canHandOutLoan(Iterable<String> held) =>
+    _norm(held).intersection(const {'owner', 'leader', 'karyawan'}).isNotEmpty;
+
+/// Bisa menerima reminder & permintaan pengecekan foto (Tahap 4): kru outlet.
+/// SPV dan owner tidak pernah menerima walau sedang absen di outlet — cermin
+/// aturan penerima di be-pos `reminder_rules.go`.
+bool canReceiveReminders(Iterable<String> held) =>
+    _norm(held).intersection(const {'karyawan', 'leader'}).isNotEmpty;
+
+/// Membuat dan menandai selesai tiket bantuan (Tahap 4): leader, untuk outlet
+/// yang dipimpinnya. Menanggapi tiket ada di web admin.
+bool canUseHelpTickets(Iterable<String> held) => _norm(held).contains('leader');
+
+/// Memesan jatah sendiri lewat app, termasuk yang hari ini bertugas penyaji.
+/// Cermin `POST /me/allowance/orders` di be-pos.
+bool canOrderOwnAllowance(Iterable<String> held) =>
+    _norm(held).intersection(const {'owner', 'supervisor', 'leader', 'karyawan'}).isNotEmpty;
+
+/// Punya skor KPI sendiri dan boleh menyanggah: leader & karyawan (Crew &
+/// Leader, Tahap 6) dan SPV (modul SPV, Tahap 7). Akun yang juga memegang
+/// owner tidak dinilai. Finance & produksi melihat skornya di app gudang.
+/// Cermin `POST /kpi/disputes` di be-pos.
+bool canSeeOwnKpi(Iterable<String> held) {
+  final r = _norm(held);
+  if (r.contains('owner')) return false;
+  return r.intersection(const {'leader', 'karyawan', 'supervisor'}).isNotEmpty;
+}
+
+/// Mengirim ceklis foto opening/closing (Tahap 6): yang bertugas di outlet.
+/// Cermin `crewApp` (`/me/photo-checklist`) di be-pos. SPV tidak, walau kini
+/// punya skor sendiri.
+bool canUsePhotoChecklist(Iterable<String> held) =>
+    _norm(held).intersection(const {'leader', 'karyawan'}).isNotEmpty;
+
+/// Sesi Live TikTok di Beranda (revisi KPI 11 Nov, C3.4): yang bisa
+/// dijadwalkan Live di outlet. Cermin `crewApp` (`/me/live-sessions`).
+bool canDoLive(Iterable<String> held) => canUsePhotoChecklist(held);
+
+/// Arahan dan evaluasi SPV (revisi KPI 11 Nov, SPV-A2): leader. Cermin
+/// `leaderApp` (`/me/directives`, `/me/evaluations`).
+bool canSeeDirectives(Iterable<String> held) => _norm(held).contains('leader');
+
+/// Komplain kualitas atas kiriman yang sudah diterima (Tahap 7, PRD-C1):
+/// leader outlet penerima. Server memastikan outletnya.
+bool canComplainShipment(Iterable<String> held) => _norm(held).contains('leader');
+
+/// Kartu Beranda "besok kurir libur" (revisi owner 8 Des T2): leader yang
+/// mengajukan permintaan stok outlet.
+bool canSeeCourierNotice(Iterable<String> held) => _norm(held).contains('leader');
+
+/// Melihat skor tim outlet yang dipimpinnya dan mengirim setoran (Tahap 6).
+/// Leader tidak bisa menilai crew.
+bool canSeeTeamKpi(Iterable<String> held) => _norm(held).contains('leader');
+bool canSendCashDeposit(Iterable<String> held) => _norm(held).contains('leader');
+
+/// Sidak outlet (Tahap 6, L6): owner & SPV, di lokasi. Akun leader + SPV
+/// ditolak server (403) di outlet yang dipimpinnya.
+bool canInspect(Iterable<String> held) => isOwnerLevel(held);
+
+/// Boleh mencatat izin keluar dari outlet (yang sedang bertugas).
+bool canLeaveOut(Iterable<String> held) => _norm(held)
+    .intersection(const {'owner', 'supervisor', 'leader', 'karyawan'})
+    .isNotEmpty;
 
 /// Boleh memilih cabang saat check-in absensi.
 /// BE hanya membaca field `branch_id` untuk owner & supervisor; untuk role lain
@@ -280,14 +452,15 @@ bool canManageExpense(String? role) {
 
 /// Boleh membuat / mengubah / menghapus draft audit stok.
 /// Revisi BE 2026-08-03 §4 memisahkan input dari persetujuan: Owner,
-/// Supervisor, Leader, Kasir boleh menginput hitung fisik. Finance read-only;
-/// Karyawan & Produksi tanpa akses (karyawan dicabut per BE 2026-08-08 §3).
+/// Supervisor, Leader, Karyawan boleh menginput hitung fisik. Finance read-only;
+/// Produksi tanpa akses. Karyawan (dicabut per BE 2026-08-08 §3) kembali di
+/// Tahap 1 SDM untuk hari ia bertugas kasir — lihat [featuresForToday].
 bool canCreateAudit(String? role) {
   switch (role?.toLowerCase()) {
     case 'owner':
     case 'supervisor':
     case 'leader':
-    case 'kasir':
+    case 'karyawan':
       return true;
     default:
       return false;
@@ -310,7 +483,7 @@ bool canReceiveShipment(String? role) {
 }
 
 /// Boleh mengajukan / mengubah / membatalkan permintaan stok ke gudang.
-/// Owner, Supervisor, Leader (BE Stasiun 3). Kasir & karyawan tidak: permintaan
+/// Owner, Supervisor, Leader (BE Stasiun 3). Karyawan tidak: permintaan
 /// punya konsekuensi biaya dan harus jelas siapa yang bertanggung jawab per
 /// outlet.
 ///
@@ -359,7 +532,6 @@ bool canOperateShift(String? role) {
     case 'owner':
     case 'supervisor':
     case 'leader':
-    case 'kasir':
     case 'karyawan':
       return true;
     default:
