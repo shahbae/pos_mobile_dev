@@ -79,10 +79,10 @@ dependencies {
     implementation("androidx.core:core:1.18.0")
 }
 
-// Baru flavor dev yang terdaftar di Firebase (project es-teh-candi). Flavor
-// prod tetap bisa dibangun tanpa google-services.json-nya: app jalan seperti
-// biasa, hanya tanpa notifikasi push, sampai berkas prod ditaruh di
-// app/src/prod/ saat rilis.
+// Flavor dev dan prod terdaftar di Firebase (project es-teh-candi); berkasnya
+// di app/src/<flavor>/google-services.json (prod sejak rilis 11 Des 2026).
+// Strategi WARN dibiarkan: bila berkasnya hilang, build tetap jalan dan app
+// hanya kehilangan notifikasi push.
 googleServices {
     missingGoogleServicesStrategy =
         com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.WARN
