@@ -181,19 +181,22 @@ Future<void> showQueueOrderSheet(BuildContext context, WidgetRef ref, KitchenOrd
               for (final it in order.items)
                 Text('${it.qty}× ${it.displayName}${it.toppings.isEmpty ? '' : ' + ${it.toppings.join(', ')}'}'),
               const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        notifier.setStatus(order, kitchenStatusSkipped);
-                      },
-                      style: OutlinedButton.styleFrom(foregroundColor: AppTheme.danger, minimumSize: const Size(0, 44)),
-                      child: const Text('Ditinggal'),
+              // Revisi owner 12 Des: Ditinggal hanya untuk pesanan yang sudah
+              // Siap. Server memang menolak (422) pesanan yang belum jadi, jadi
+              // tombolnya tidak ditawarkan sebelum itu.
+              if (order.status == kitchenStatusReady) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          notifier.setStatus(order, kitchenStatusSkipped);
+                        },
+                        style: OutlinedButton.styleFrom(foregroundColor: AppTheme.danger, minimumSize: const Size(0, 44)),
+                        child: const Text('Ditinggal'),
+                      ),
                     ),
-                  ),
-                  if (order.status == kitchenStatusReady) ...[
                     const SizedBox(width: 12),
                     Expanded(
                       child: FilledButton(
@@ -206,13 +209,18 @@ Future<void> showQueueOrderSheet(BuildContext context, WidgetRef ref, KitchenOrd
                       ),
                     ),
                   ],
-                ],
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Ditinggal = pelanggan pergi sebelum mengambil. Pesanan pindah ke daftar Ditinggal dan masih bisa diserahkan bila pelanggannya kembali.',
-                style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-              ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Ditinggal = pelanggan pergi sebelum mengambil. Pesanan pindah ke daftar Ditinggal dan masih bisa diserahkan bila pelanggannya kembali.',
+                  style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                ),
+              ] else
+                const Text(
+                  'Pesanan belum siap. Tombol Diserahkan dan Ditinggal muncul sesudah pesanan Siap.',
+                  key: ValueKey('queue-sheet-not-ready'),
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                ),
             ],
           ),
         ),
