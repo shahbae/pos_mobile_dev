@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'package:pos_mobile/data/models/attendance_model.dart';
+import 'package:pos_mobile/data/models/overtime_model.dart';
 import 'package:pos_mobile/data/models/schedule_model.dart';
 import 'package:pos_mobile/presentation/pages/attendance/overtime_page.dart';
 import 'package:pos_mobile/presentation/providers/attendance_provider.dart';
@@ -54,14 +55,26 @@ List<MapEntry<String, List<MyScheduleEntry>>> groupFromToday(
   return [for (final k in keys) MapEntry(k, byDate[k]!)];
 }
 
-class _ScheduleList extends StatelessWidget {
+/// Lembur & siaga per tanggal (revisi owner 12 Des): tampil di kartu harinya,
+/// termasuk hari Libur. Server hanya mengirim sampai 7 hari ke depan.
+Map<String, List<ScheduledOvertime>> overtimesByDate(List<ScheduledOvertime> list) {
+  final out = <String, List<ScheduledOvertime>>{};
+  for (final o in list) {
+    out.putIfAbsent(o.date, () => []).add(o);
+  }
+  return out;
+}
+
+class _ScheduleList extends ConsumerWidget {
   final List<MyScheduleEntry> rows;
   const _ScheduleList({required this.rows});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
     final days = groupFromToday(rows, today);
+    // Galat lembur sudah tampil di kartu lembur; di sini cukup dilewati.
+    final overtimes = overtimesByDate(ref.watch(myOvertimesProvider).valueOrNull ?? const []);
     final bottomInset = MediaQuery.of(context).padding.bottom;
     return ListView(
       padding: EdgeInsets.fromLTRB(20, 20, 20, 24 + bottomInset),
@@ -80,7 +93,7 @@ class _ScheduleList extends StatelessWidget {
             message: 'Belum ada jadwal yang disetujui untuk hari ini dan seterusnya.',
           ),
         for (final d in days) ...[
-          _DayCard(date: d.key, entries: d.value, isToday: d.key == today),
+          _DayCard(date: d.key, entries: d.value, isToday: d.key == today, overtimes: overtimes[d.key] ?? const []),
           const SizedBox(height: 10),
         ],
       ],
@@ -92,7 +105,8 @@ class _DayCard extends StatelessWidget {
   final String date;
   final List<MyScheduleEntry> entries;
   final bool isToday;
-  const _DayCard({required this.date, required this.entries, required this.isToday});
+  final List<ScheduledOvertime> overtimes;
+  const _DayCard({required this.date, required this.entries, required this.isToday, this.overtimes = const []});
 
   @override
   Widget build(BuildContext context) {
@@ -115,6 +129,10 @@ class _DayCard extends StatelessWidget {
           for (final e in entries) ...[
             const SizedBox(height: 10),
             _EntryRow(entry: e),
+          ],
+          for (final o in overtimes) ...[
+            const SizedBox(height: 10),
+            _OvertimeRow(overtime: o),
           ],
         ],
       ),
@@ -186,3 +204,39 @@ class _EntryRow extends StatelessWidget {
     );
   }
 }
+
+/// Satu lembur atau siaga di kartu hari (revisi owner 12 Des).
+class _OvertimeRow extends StatelessWidget {
+  final ScheduledOvertime overtime;
+  const _OvertimeRow({required this.overtime});
+
+  @override
+  Widget build(BuildContext context) {
+    final o = overtime;
+    const color = Color(0xFFC2410C);
+    final title = '${o.standby ? 'Siaga' : 'Lembur'} · ${o.hoursLabel}';
+    final where = o.crossLocation && o.location.name.isNotEmpty ? o.location.name : '';
+    return Row(
+      key: ValueKey('jadwal-lembur-${o.id}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(o.standby ? Icons.notifications_active_outlined : Icons.timer_outlined, size: 20, color: color),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: color)),
+              if (o.standby)
+                const Text('Bersiap di rumah, datang bila dipanggil',
+                    style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
+              if (where.isNotEmpty)
+                Text(where, style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
