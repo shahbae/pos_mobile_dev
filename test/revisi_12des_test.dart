@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
+import 'package:pos_mobile/data/models/my_day_model.dart';
 import 'package:pos_mobile/data/models/overtime_model.dart';
 import 'package:pos_mobile/data/models/schedule_model.dart';
+import 'package:pos_mobile/presentation/pages/attendance/attendance_page.dart';
 import 'package:pos_mobile/presentation/pages/schedules/my_schedule_page.dart';
 import 'package:pos_mobile/presentation/providers/attendance_provider.dart';
+import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 
 /// Revisi owner 12 Des 2026: Siaga dan Lembur tampil di kartu harinya di
@@ -42,9 +46,90 @@ ScheduledOvertime _ot(int id, String date, {required bool standby, String? place
   'hours': 0,
 });
 
+class _FixedAuth extends StateNotifier<AuthState> implements AuthNotifier {
+  _FixedAuth(super.state);
+  @override
+  Future<bool> refreshSession() async => false;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Absen hari ini dengan pulang berfoto, pulang otomatis tanpa foto, atau belum pulang.
+MyDay _dayWith({String? checkOut, String? checkOutPhoto, String? checkOutStatus}) => MyDay.fromJson({
+      'date': '2026-12-12',
+      'now': '2026-12-12T21:00:00+07:00',
+      'checkin_open_minutes': 20,
+      'shifts': const [],
+      'attendances': [
+        {
+          'id': 1818,
+          'user_id': 2,
+          'warehouse_id': 1,
+          'attendance_date': '2026-12-12',
+          'shift': 'middle',
+          'check_in_at': '2026-12-12T11:01:19+07:00',
+          'check_in_status': 'valid',
+          'check_in_photo_url': 'http://localhost/uploads/masuk.jpg',
+          if (checkOut != null) 'check_out_at': checkOut,
+          if (checkOutPhoto != null) 'check_out_photo_url': checkOutPhoto,
+          if (checkOutStatus != null) 'check_out_status': checkOutStatus,
+          'late_minutes': 1,
+          'checkout_past_limit': false,
+          'overtime': null,
+        },
+      ],
+      'open_attendance_id': checkOut == null ? 1818 : null,
+      'has_next_shift': false,
+    }, receivedAt: DateTime.now());
+
+Future<void> _pumpAttendance(WidgetTester tester, MyDay day) async {
+  tester.view.physicalSize = const Size(360, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(ProviderScope(
+    overrides: [
+      authProvider.overrideWith((ref) => _FixedAuth(
+          const AuthState(status: AuthStatus.authenticated, role: 'karyawan', roles: ['karyawan'], branchId: 2))),
+      myDayProvider.overrideWith((ref) async => day),
+      onDutyProvider.overrideWith((ref, _) async => const []),
+      myOvertimesProvider.overrideWith((ref) async => const <ScheduledOvertime>[]),
+    ],
+    child: MaterialApp(theme: AppTheme.lightTheme, home: const AttendancePage()),
+  ));
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   setUpAll(() async {
+    await dotenv.load(fileName: '.env', isOptional: true, mergeWith: {'API_BASE_URL': 'http://localhost'});
     await initializeDateFormatting('id_ID');
+  });
+
+  group('Absensi: foto pulang tampil lagi', () {
+    testWidgets('sudah pulang dengan selfie: foto Masuk dan Pulang', (tester) async {
+      await _pumpAttendance(
+          tester, _dayWith(checkOut: '2026-12-12T19:18:04+07:00', checkOutPhoto: 'http://localhost/uploads/pulang.jpg'));
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('foto-masuk')), findsOneWidget);
+      expect(find.byKey(const ValueKey('foto-pulang')), findsOneWidget);
+      expect(find.byKey(const ValueKey('foto-pulang-kosong')), findsNothing);
+    });
+
+    testWidgets('pulang ditutup sistem: keterangan tanpa foto', (tester) async {
+      await _pumpAttendance(tester, _dayWith(checkOut: '2026-12-12T19:50:00+07:00', checkOutStatus: 'auto'));
+      expect(find.byKey(const ValueKey('foto-masuk')), findsOneWidget);
+      expect(find.byKey(const ValueKey('foto-pulang')), findsNothing);
+      expect(find.text('Pulang tanpa foto'), findsOneWidget);
+    });
+
+    testWidgets('belum pulang: hanya foto Masuk', (tester) async {
+      await _pumpAttendance(tester, _dayWith());
+      expect(find.byKey(const ValueKey('foto-masuk')), findsOneWidget);
+      expect(find.byKey(const ValueKey('foto-pulang')), findsNothing);
+      expect(find.byKey(const ValueKey('foto-pulang-kosong')), findsNothing);
+    });
   });
 
   testWidgets('Jadwal Saya: Siaga di hari Libur dan Lembur di hari kerja tampil di kartunya', (tester) async {
