@@ -258,6 +258,24 @@ class MyDay {
         for (final s in shifts)
           if (branchId != null && s.location.isBranch && s.location.id == branchId) s,
       ];
+
+  /// Lembur yang sedang berjalan di cabang [branchId], atau null.
+  MyDayOvertime? overtimeAtBranch(int? branchId) {
+    final ot = activeOvertime;
+    if (ot == null || branchId == null) return null;
+    return ot.location.isBranch && ot.location.id == branchId ? ot : null;
+  }
+
+  /// Posisi yang berlaku di cabang [branchId] (bug K8, 13 Des 2026): selama
+  /// lembur berjalan di sana, hanya posisi lemburnya; selain itu posisi semua
+  /// shift di sana. Cerminan `CrewMayWork` di server, yang juga mendahulukan
+  /// lembur. Contoh: shift Kasir 15.00–23.00 + lembur Penyaji 12.00–15.00 →
+  /// pukul 12.47 posisinya Penyaji.
+  List<String?> dutiesAtBranch(int? branchId) {
+    final ot = overtimeAtBranch(branchId);
+    if (ot != null) return [ot.duty];
+    return [for (final s in shiftsAtBranch(branchId)) s.duty];
+  }
 }
 
 Map<String, dynamic> _map(dynamic v) =>
