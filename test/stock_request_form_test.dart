@@ -89,6 +89,10 @@ void main() {
     expect(find.text('Minta Barang'), findsOneWidget);
     // Judul kategori muncul, dan hanya untuk kategori yang ada isinya.
     expect(find.text('BAHAN'), findsOneWidget);
+    // K2: "Cara ambil barang" kini paling atas, jadi TOPPING di bawah layar.
+    expect(find.text('Cara ambil barang'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('TOPPING'), 200,
+        scrollable: find.ancestor(of: find.text('BAHAN'), matching: find.byType(Scrollable)).first);
     expect(find.text('TOPPING'), findsOneWidget);
     expect(find.text('Ajukan'), findsOneWidget);
   });

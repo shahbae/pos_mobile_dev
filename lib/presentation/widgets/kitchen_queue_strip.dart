@@ -134,14 +134,30 @@ class _QueueChip extends StatelessWidget {
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: color, width: 1.5),
           ),
-          child: Text(
-            minutes == null ? order.shortNumber : '${order.shortNumber} · ${minutes}m',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w900,
-              color: ready ? Colors.white : color,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // K10: jatah yang memakai kantong plastik diberi ikon tas.
+              if (order.allowanceWithBag) ...[
+                Icon(Icons.shopping_bag_outlined,
+                    key: ValueKey('queue-chip-bag-${order.id}'), size: 15, color: ready ? Colors.white : color),
+                const SizedBox(width: 3),
+              ],
+              Text(
+                [
+                  order.shortNumber,
+                  // K9: "#80 · Diyan · 3m" untuk pesanan jatah.
+                  if (order.isAllowance && order.recipientName.isNotEmpty) order.recipientShort,
+                  if (minutes != null) '${minutes}m',
+                ].join(' · '),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  color: ready ? Colors.white : color,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -177,6 +193,10 @@ Future<void> showQueueOrderSheet(BuildContext context, WidgetRef ref, KitchenOrd
                 ].join(' · '),
                 style: const TextStyle(color: AppTheme.textSecondary),
               ),
+              // K9 + K10: pesanan jatah menyebut penerimanya dan kantongnya.
+              if (order.recipientLine.isNotEmpty)
+                Text(order.recipientLine, style: const TextStyle(fontWeight: FontWeight.w800, color: AppTheme.brandBlue)),
+              if (order.allowanceWithBag) AllowanceBagMark(order: order),
               const SizedBox(height: 8),
               for (final it in order.items)
                 Text('${it.qty}× ${it.displayName}${it.toppings.isEmpty ? '' : ' + ${it.toppings.join(', ')}'}'),
@@ -386,6 +406,36 @@ class _SkippedOrdersSheet extends ConsumerWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Tanda "Pakai kantong plastik" untuk pesanan jatah (K10, revisi 13 Des).
+/// Hanya penanda: tidak menolak dan tidak memotong apa pun.
+class AllowanceBagMark extends StatelessWidget {
+  final KitchenOrder order;
+  const AllowanceBagMark({super.key, required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    const color = Color(0xFFB45309);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.shopping_bag_outlined, size: 15, color: color),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              order.bagLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import 'package:pos_mobile/data/models/shipment_model.dart';
@@ -47,8 +48,10 @@ class _ShipmentReceivePageState extends ConsumerState<ShipmentReceivePage> {
   /// menerima gagal karena sebab lain lalu ditekan lagi.
   bool _photoSent = false;
 
-  Future<void> _takePhoto() async {
-    final b = await pickKpiPhoto(context);
+  /// K7 (revisi 12 Des): foto boleh dari galeri, mis. crew memotret saat
+  /// leader libur lalu leader mengunggahnya.
+  Future<void> _takePhoto({ImageSource source = ImageSource.camera}) async {
+    final b = await pickKpiPhoto(context, source: source);
     if (b != null && mounted) {
       setState(() {
         _photo = b;
@@ -137,15 +140,12 @@ class _ShipmentReceivePageState extends ConsumerState<ShipmentReceivePage> {
                       }),
             )
           else
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _takePhoto,
-              icon: const Icon(Icons.photo_camera_outlined),
-              label: const Text('Ambil foto'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.orange.shade800,
-                side: BorderSide(color: Colors.orange.shade300),
-                minimumSize: const Size.fromHeight(44),
-              ),
+            _PhotoButtons(
+              enabled: !_busy,
+              cameraLabel: 'Ambil foto',
+              color: Colors.orange.shade800,
+              border: Colors.orange.shade300,
+              onPick: (source) => _takePhoto(source: source),
             ),
         ],
       ),
@@ -403,19 +403,15 @@ class _LineEditorState extends State<_LineEditor> {
                         onRemove: widget.enabled ? () => widget.onChanged(d.copyWith(clearPhoto: true)) : null,
                       )
                     else
-                      OutlinedButton.icon(
-                        onPressed: widget.enabled
-                            ? () async {
-                                final b = await pickKpiPhoto(context);
-                                if (b != null) widget.onChanged(widget.input.copyWith(photo: b));
-                              }
-                            : null,
-                        icon: const Icon(Icons.photo_camera_outlined),
-                        label: const Text('Foto barang yang rusak (wajib)'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.red.shade700,
-                          side: BorderSide(color: Colors.red.shade300),
-                        ),
+                      _PhotoButtons(
+                        enabled: widget.enabled,
+                        cameraLabel: 'Foto barang yang rusak (wajib)',
+                        color: Colors.red.shade700,
+                        border: Colors.red.shade300,
+                        onPick: (source) async {
+                          final b = await pickKpiPhoto(context, source: source);
+                          if (b != null) widget.onChanged(widget.input.copyWith(photo: b));
+                        },
                       ),
                   ],
                 ],
@@ -439,6 +435,56 @@ class _LineEditorState extends State<_LineEditor> {
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
       ),
       onChanged: (v) => onChanged(_read(v)),
+    );
+  }
+}
+
+/// Tombol kamera + tombol galeri berdampingan (K7). Galeri hanya ikon supaya
+/// tulisan tombol kamera tetap muat di HP sempit.
+class _PhotoButtons extends StatelessWidget {
+  final bool enabled;
+  final String cameraLabel;
+  final Color color;
+  final Color border;
+  final ValueChanged<ImageSource> onPick;
+
+  const _PhotoButtons({
+    required this.enabled,
+    required this.cameraLabel,
+    required this.color,
+    required this.border,
+    required this.onPick,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final style = OutlinedButton.styleFrom(
+      foregroundColor: color,
+      side: BorderSide(color: border),
+      minimumSize: const Size.fromHeight(44),
+    );
+    return Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: OutlinedButton.icon(
+            onPressed: enabled ? () => onPick(ImageSource.camera) : null,
+            icon: const Icon(Icons.photo_camera_outlined),
+            label: Text(cameraLabel, overflow: TextOverflow.ellipsis),
+            style: style,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 2,
+          child: OutlinedButton.icon(
+            onPressed: enabled ? () => onPick(ImageSource.gallery) : null,
+            icon: const Icon(Icons.photo_library_outlined),
+            label: const Text('Galeri'),
+            style: style,
+          ),
+        ),
+      ],
     );
   }
 }
