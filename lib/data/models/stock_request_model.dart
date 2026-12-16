@@ -280,16 +280,39 @@ DateTime defaultNeededBy(DateTime now) => DateTime(now.year, now.month, now.day 
 /// menit supaya waktu mengisi form tidak membuatnya lewat batas.
 const neededByMinLead = Duration(hours: 2, minutes: 5);
 
-/// Kalimat bila tenggat tidak sah, atau null.
-String? neededByProblem(DateTime neededBy, DateTime now) =>
-    neededBy.isBefore(now.add(neededByMinLead)) ? 'Tenggat paling cepat 2 jam dari sekarang.' : null;
+/// Pick up cukup 30 menit (K3, owner 12 Des): orang outlet sendiri yang
+/// mengambil ke gudang. Jeda lima menit yang sama.
+const neededByPickupMinLead = Duration(minutes: 35);
+
+/// Kalimat bila tenggat tidak sah, atau null. Batasnya mengikuti cara ambil.
+String? neededByProblem(DateTime neededBy, DateTime now, {bool pickup = false}) {
+  if (pickup) {
+    return neededBy.isBefore(now.add(neededByPickupMinLead)) ? 'Tenggat pick up paling cepat 30 menit dari sekarang.' : null;
+  }
+  return neededBy.isBefore(now.add(neededByMinLead)) ? 'Tenggat paling cepat 2 jam dari sekarang.' : null;
+}
 
 /// Bentuk kirim ke server: RFC3339 UTC, tidak bergantung zona waktu HP.
 String neededByParam(DateTime neededBy) => neededBy.toUtc().toIso8601String();
 
-/// Pintasan tenggat yang sering dipakai, semuanya mulai besok.
-List<(String, DateTime)> neededByShortcuts(DateTime now) {
+/// Pintasan tenggat yang sering dipakai. Antar mulai besok; pick up boleh
+/// "30 menit lagi" dan "1 jam lagi" (K3). Menitnya dibulatkan ke kelipatan 5,
+/// tidak pernah lebih awal dari batas server (35 menit memuat jeda isi form).
+List<(String, DateTime)> neededByShortcuts(DateTime now, {bool pickup = false}) {
   DateTime at(int days, int hour) => DateTime(now.year, now.month, now.day + days, hour);
+  if (pickup) {
+    DateTime later(int minutes) {
+      final t = now.add(Duration(minutes: minutes + 5));
+      return DateTime(t.year, t.month, t.day, t.hour, t.minute - t.minute % 5);
+    }
+
+    return [
+      ('30 menit lagi', later(35)),
+      ('1 jam lagi', later(60)),
+      ('Besok 08.00', at(1, 8)),
+      ('Besok 10.00', at(1, 10)),
+    ];
+  }
   return [
     ('Besok 08.00', at(1, 8)),
     ('Besok 10.00', at(1, 10)),

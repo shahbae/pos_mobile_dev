@@ -524,6 +524,20 @@ class _OrderCard extends StatelessWidget {
                             color: AppTheme.textSecondary,
                           ),
                         ),
+                      // K9 (revisi 13 Des): pesanan jatah menyebut penerimanya.
+                      if (order.recipientLine.isNotEmpty)
+                        Text(
+                          order.recipientLine,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.brandBlue,
+                          ),
+                        ),
+                      // K10: jatah yang memakai kantong plastik diberi tanda.
+                      if (order.allowanceWithBag) AllowanceBagMark(order: order),
                       // Janji siap yang tercetak di nota pelanggan. Tanpa
                       // estimasi baris ini tidak muncul sama sekali.
                       if (order.hasEstimate) _EstimateLine(order: order),
@@ -578,7 +592,7 @@ class _OrderCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    order.paymentMethod.toUpperCase(),
+                    order.paymentLabel,
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,

@@ -31,8 +31,6 @@ class _ExpenseFormEditPageState extends ConsumerState<ExpenseFormEditPage> {
   int? _costTypeId;
   late DateTime _selectedDate;
 
-  final List<String> _categories = ['operational', 'marketing', 'salary', 'other'];
-
   /// Foto pengganti. `null` = pertahankan foto bukti lama di server.
   XFile? _newPhoto;
   static const _allowedExt = {'jpg', 'jpeg', 'png', 'webp'};
@@ -43,6 +41,8 @@ class _ExpenseFormEditPageState extends ConsumerState<ExpenseFormEditPage> {
     super.initState();
     _amountController = TextEditingController(text: widget.expense.amount ?? '');
     _descController = TextEditingController(text: widget.expense.description ?? '');
+    // K4: pilihan kategori dibuang; pengeluaran lama tetap berkategori
+    // aslinya (riwayat tidak disentuh), yang baru selalu Operasional.
     _selectedCategory = widget.expense.category ?? 'operational';
     _costTypeId = widget.expense.costTypeId;
     try {
@@ -288,30 +288,6 @@ class _ExpenseFormEditPageState extends ConsumerState<ExpenseFormEditPage> {
                         replacingAmount: widget.expense.isRejected ? 0 : double.tryParse(widget.expense.amount ?? '') ?? 0,
                         replacingGroup: widget.expense.limitGroup,
                         onChanged: (v) => setState(() => _costTypeId = v),
-                      ),
-
-                      const SizedBox(height: 20),
-
-                      const Text('Kategori Pengeluaran *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF374151))),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
-                        value: _selectedCategory,
-                        decoration: InputDecoration(
-                          filled: true,
-                          fillColor: const Color(0xFFF9FAFB),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE5E7EB))),
-                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: cs.primary, width: 1.6)),
-                        ),
-                        items: _categories.map((t) {
-                          String label = t;
-                          if (t == 'operational') label = 'Operasional';
-                          if (t == 'marketing') label = 'Marketing';
-                          if (t == 'salary') label = 'Gaji Pegawai';
-                          if (t == 'other') label = 'Lainnya';
-                          return DropdownMenuItem(value: t, child: Text(label));
-                        }).toList(),
-                        onChanged: (v) => setState(() => _selectedCategory = v!),
                       ),
 
                       const SizedBox(height: 20),

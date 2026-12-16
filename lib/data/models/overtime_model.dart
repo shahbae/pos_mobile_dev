@@ -52,8 +52,16 @@ class ScheduledOvertime {
     this.calledAt,
   });
 
-  /// Siaga yang belum dipanggil: tombol masuk ulang belum boleh ditekan.
-  bool get waitingCall => standby && isScheduled && calledAt == null;
+  /// Siaga yang baru berupa pengingat (J7, revisi 13 Des): belum berjam dan
+  /// belum berlokasi. Jam & lokasi diisi SPV saat siaga dijadikan lembur.
+  bool get isReminder => standby && startTime.isEmpty && endTime.isEmpty;
+
+  /// Siaga yang belum dijadikan lembur: tombol masuk ulang belum boleh ditekan.
+  bool get waitingCall => standby && isScheduled && (calledAt == null || isReminder);
+
+  /// Judul baris: "Siap siaga" (tanpa jam) atau "Siaga 18.00–22.00" /
+  /// "Lembur 18.00–22.00".
+  String get titleLabel => isReminder ? 'Siap siaga' : '${standby ? 'Siaga' : 'Lembur'} $hoursLabel';
 
   bool get isScheduled => status == 'scheduled';
   bool get isActive => status == 'active';

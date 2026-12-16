@@ -214,7 +214,8 @@ class _OvertimeRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final o = overtime;
     const color = Color(0xFFC2410C);
-    final title = '${o.standby ? 'Siaga' : 'Lembur'} · ${o.hoursLabel}';
+    // J7 (revisi 13 Des): siaga tanpa jam tampil "Siap siaga".
+    final title = o.isReminder ? 'Siap siaga' : '${o.standby ? 'Siaga' : 'Lembur'} · ${o.hoursLabel}';
     final where = o.crossLocation && o.location.name.isNotEmpty ? o.location.name : '';
     return Row(
       key: ValueKey('jadwal-lembur-${o.id}'),
@@ -228,8 +229,11 @@ class _OvertimeRow extends StatelessWidget {
             children: [
               Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: color)),
               if (o.standby)
-                const Text('Bersiap di rumah, datang bila dipanggil',
-                    style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
+                Text(
+                    o.isReminder
+                        ? 'Bersiap di rumah; jam & lokasi dikabari bila dijadikan lembur'
+                        : 'Bersiap di rumah, datang bila dipanggil',
+                    style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
               if (where.isNotEmpty)
                 Text(where, style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
             ],
