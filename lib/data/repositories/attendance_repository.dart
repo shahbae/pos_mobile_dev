@@ -18,8 +18,8 @@ const kNoBranchAssignedMsg =
 const kNoScheduleTodayMsg =
     'Belum ada jadwal hari ini. Minta leader/SPV mengisi jadwal, lalu tekan Muat ulang.';
 
-/// Absen pulang Shift 2 ditolak karena ceklis deep cleaning hari itu belum
-/// lengkap (revisi owner 9 Des, R8 — 422 deep_clean_required). [missing]:
+/// Absen pulang ditolak karena ceklis deep cleaning shiftnya hari itu belum
+/// lengkap (revisi owner 9 Des R8, 13 Des J5 — 422 deep_clean_required). [missing]:
 /// nama butir yang belum difoto.
 class DeepCleanRequired implements Exception {
   final String message;
@@ -263,8 +263,8 @@ class AttendanceRepository {
       // Absen pulang Shift 2 ditahan sampai opname Shift 2 lengkap (revisi
       // owner 26 Nov 2026): halaman Absensi menawarkan membuka opnamenya.
       final body = e.response?.data;
-      // Revisi owner 9 Des (R8): di hari deep cleaning, absen pulang Shift 2
-      // menunggu ceklis deep cleaning lengkap.
+      // Di hari deep cleaning, absen pulang shift itu menunggu ceklisnya
+      // lengkap (R8, J5).
       if (body is Map && body['code'] == 'deep_clean_required') {
         final detail = body['data'];
         final missing = detail is Map && detail['missing'] is List

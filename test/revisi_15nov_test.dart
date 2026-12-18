@@ -360,6 +360,25 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // Revisi owner 13 Des (J5): Shift 1 punya hari, jam, dan butir sendiri.
+    testWidgets('Shift 1: shift dan jamnya dari server, bukan 22.30–01.00', (tester) async {
+      _phone(tester);
+      final pagi = DeepCleanSet.fromJson({
+        'branch_id': 1, 'branch_name': 'Outlet A', 'shift': 'shift_1', 'shift_label': 'Shift 1', 'weekday': 3, 'weekday_label': 'Rabu',
+        'eligible': true, 'date': '2026-12-23', 'opens_at': '2026-12-23T13:00:00+07:00', 'closes_at': '2026-12-23T14:30:00+07:00',
+        'open': true, 'late': true, 'total': 1, 'sent': 0, 'items': [{'item_id': 9, 'name': 'Lantai depan', 'status': 'missing'}],
+      });
+      final repo = _FakeKpi()..deepClean = pagi;
+      await tester.pumpWidget(_app(const PhotoChecklistPage(), [kpiRepositoryProvider.overrideWithValue(repo)]));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Deep cleaning mingguan'), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Outlet A · Shift 1 · Rabu 13.00–14.30'), findsOneWidget);
+      expect(find.text('Lewat 14.30: kiriman bertanda Terlambat'), findsOneWidget);
+      expect(find.textContaining('satu orang di Shift 1 ini'), findsOneWidget);
+      expect(find.textContaining('Shift 2'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('outlet tanpa hari deep cleaning: kartu tidak tampil, ceklis harian tidak terganggu', (tester) async {
       _phone(tester);
       await tester.pumpWidget(_app(const PhotoChecklistPage(), [kpiRepositoryProvider.overrideWithValue(_FakeKpi())]));

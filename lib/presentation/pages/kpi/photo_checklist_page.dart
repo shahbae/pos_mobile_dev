@@ -205,7 +205,7 @@ class _DeepCleanCard extends ConsumerWidget {
         if (!set.configured) return const SizedBox.shrink();
         final title = const Text('Deep cleaning mingguan',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppTheme.textPrimary));
-        // Bukan Shift 2 di hari deep cleaning: cukup jadwal berikutnya.
+        // Bukan tugasnya hari ini: cukup jadwal berikutnya.
         if (!set.eligible) {
           final next = set.nextAt?.toLocal();
           return SdmCard(
@@ -216,13 +216,13 @@ class _DeepCleanCard extends ConsumerWidget {
                 const SizedBox(height: 6),
                 Text(
                   next == null
-                      ? 'Deep cleaning ${set.branchName} setiap ${set.weekdayLabel} malam, 22.30–01.00.'
+                      ? 'Deep cleaning ${set.branchName} setiap ${set.weekdayLabel}.'
                       : 'Deep cleaning berikutnya: ${_weekday.format(next)} ${_hm.format(next)}',
                   style: const TextStyle(color: AppTheme.textSecondary),
                 ),
                 const SizedBox(height: 4),
-                const Text('Dikerjakan kasir dan penyaji Shift 2 di hari itu.',
-                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                Text('Dikerjakan kasir dan penyaji ${set.shiftLabel} di hari itu.',
+                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
               ],
             ),
           );
@@ -239,6 +239,7 @@ class _DeepCleanCard extends ConsumerWidget {
               Text(
                 [
                   set.branchName,
+                  set.shiftLabel,
                   if (opens != null && closes != null) '${_weekday.format(opens)} ${_hm.format(opens)}–${_hm.format(closes)}',
                 ].where((x) => x.isNotEmpty).join(' · '),
                 style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
@@ -250,7 +251,8 @@ class _DeepCleanCard extends ConsumerWidget {
                 children: [
                   const SdmPill('Tidak masuk KPI'),
                   if (set.complete) const SdmPill('Lengkap', color: Color(0xFF15803D)),
-                  if (set.late && !set.complete) const SdmPill('Lewat 01.00: kiriman bertanda Terlambat', color: Color(0xFFD97706)),
+                  if (set.late && !set.complete)
+                    SdmPill('Lewat ${closes == null ? 'jam tutup' : _hm.format(closes)}: kiriman bertanda Terlambat', color: const Color(0xFFD97706)),
                 ],
               ),
               if (set.isEmpty) ...[
@@ -264,8 +266,8 @@ class _DeepCleanCard extends ConsumerWidget {
                 const SizedBox(height: 8),
                 Text(
                   !set.open && opens != null
-                      ? 'Dibuka pukul ${_hm.format(opens)}. Absen pulang Shift 2 malam ini menunggu ceklis ini lengkap.'
-                      : 'Difoto ${set.sent}/${set.total}. Satu butir cukup difoto satu orang di Shift 2 ini; '
+                      ? 'Dibuka pukul ${_hm.format(opens)}. Absen pulang ${set.shiftLabel} hari ini menunggu ceklis ini lengkap.'
+                      : 'Difoto ${set.sent}/${set.total}. Satu butir cukup difoto satu orang di ${set.shiftLabel} ini; '
                           'absen pulang menunggu semua butir terkirim.',
                   style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                 ),

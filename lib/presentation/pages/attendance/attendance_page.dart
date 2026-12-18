@@ -376,7 +376,7 @@ class _AttendancePageState extends ConsumerState<AttendancePage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('Deep cleaning belum lengkap'),
         content: Text([
-          'Absen pulang Shift 2 malam ini menunggu ceklis deep cleaning terkirim semua.',
+          'Absen pulang hari ini menunggu ceklis deep cleaning shift Anda terkirim semua.',
           if (e.missing.isNotEmpty) 'Belum difoto: ${e.missing.join(', ')}.',
         ].join('\n\n')),
         actions: [

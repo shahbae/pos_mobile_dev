@@ -187,6 +187,10 @@ Product _product(Map<String, dynamic> j) {
     ],
     productReady: p.productReady,
     prepMinutes: p.prepMinutes,
+    // Tanda 🔥/⭐ sempat tertinggal di sini, jadi tak pernah tampil untuk produk
+    // bervarian (hampir semua menu).
+    isUpsell: p.isUpsell,
+    upsellCommission: p.upsellCommission,
     createdAt: p.createdAt,
   );
 }
