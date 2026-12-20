@@ -1109,26 +1109,3 @@ class DeepCleanSet {
     items: [for (final m in _maps(j['items'])) DeepCleanItem.fromJson(m)],
   );
 }
-
-/// Komisi up-sell pengguna periode gaji berjalan (revisi owner 9 Des, T4):
-/// Rp per unit produk 🔥 yang ia jual, dibayar terpisah dari gaji.
-class MyUpsellCommission {
-  final String period;
-  final String from;
-  final String to;
-  final int units;
-  final int amount;
-  final bool transferred;
-
-  const MyUpsellCommission({this.period = '', this.from = '', this.to = '', this.units = 0, this.amount = 0, this.transferred = false});
-
-  factory MyUpsellCommission.fromJson(Map<String, dynamic> j) => MyUpsellCommission(
-    period: '${j['period'] ?? ''}',
-    from: '${j['from'] ?? ''}',
-    to: '${j['to'] ?? ''}',
-    units: _int(j['units']),
-    amount: _int(j['amount']),
-    transferred: _bool(j['transferred']),
-  );
-}
-

@@ -7,6 +7,7 @@ import 'package:pos_mobile/presentation/pages/profile/profile_summary.dart';
 import 'package:pos_mobile/presentation/providers/allowance_provider.dart';
 import 'package:pos_mobile/presentation/providers/attendance_provider.dart';
 import 'package:pos_mobile/presentation/providers/kpi_provider.dart';
+import 'package:pos_mobile/presentation/providers/payroll_provider.dart';
 
 /// Tab Profil (layout baru, revisi owner 26 Nov 2026): kartu profil → Data
 /// diri, lalu Jatah minum, Skor KPI, Jadwal saya, Absensi, Izin keluar, Slip
@@ -21,10 +22,10 @@ class ProfileTab extends ConsumerWidget {
         ref.invalidate(myProfileProvider);
         ref.invalidate(myAllowanceProvider);
         ref.invalidate(myKpiProvider);
-        ref.invalidate(myUpsellCommissionProvider);
+        ref.invalidate(myUpsellWalletProvider);
       },
       child: MenuList(
-        header: const [ProfileSummaryCard(), UpsellCommissionCard()],
+        header: const [ProfileSummaryCard(), UpsellWalletCard()],
         keys: profileMenu(ref.watch(menuAccessProvider)),
       ),
     );

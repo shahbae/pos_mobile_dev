@@ -15,6 +15,7 @@ import 'package:pos_mobile/data/services/push_service.dart';
 import 'package:pos_mobile/presentation/pages/expenses/expense_list_page.dart';
 import 'package:pos_mobile/presentation/pages/help/help_ticket_detail_page.dart';
 import 'package:pos_mobile/presentation/pages/payroll/payslip_detail_page.dart';
+import 'package:pos_mobile/presentation/pages/payroll/upsell_wallet_page.dart';
 import 'package:pos_mobile/presentation/pages/shipments/shipment_detail_page.dart';
 import 'package:pos_mobile/presentation/pages/stock_audits/stock_audit_detail_page.dart';
 import 'package:pos_mobile/presentation/pages/reminders/reminder_detail_page.dart';
@@ -175,6 +176,8 @@ Future<void> openPushTarget(BuildContext context, String target) async {
     'shipments' when id != null => ShipmentDetailPage(shipmentId: id),
     // Slip dibetulkan dari komplain (revisi penggajian 21 Nov).
     'payslips' when id != null => PayslipDetailPage(payslipId: id),
+    // Pencairan komisi ditransfer atau ditolak (revisi owner 12 Des).
+    'upsell-wallet' => const UpsellWalletPage(),
     // Web Pickup (Tahap 8): pesanan baru dan "Buat sekarang".
     'kitchen' => const KitchenDisplayPage(),
     _ => null,
