@@ -67,6 +67,16 @@ class StockAudit {
   bool get isApproved => status.toLowerCase() == 'approved';
   bool get waitingReasons => isDraft && reasonsMissing > 0;
 
+  /// Kerugian semua barang yang kurang, termasuk yang masih wajar.
+  double get totalLoss => items.fold(0, (s, it) => s + it.lossValue);
+
+  /// Kerugian tanpa barang yang selisihnya masih di dalam batas wajar (no. 107).
+  double get unfairLoss => items.fold(0, (s, it) => it.isFair ? s : s + it.lossValue);
+
+  /// Ada barang yang dinilai wajar/tidak wajar. Jenis umum dan opname lama tidak
+  /// punya batas, jadi tidak ada yang bisa dibedakan.
+  bool get hasVerdicts => items.any((it) => it.isFair || it.isUnfair);
+
   factory StockAudit.fromJson(Map<String, dynamic> j) {
     final rawItems = j['items'] as List? ?? const [];
     final type = j['audit_type']?.toString();
@@ -258,6 +268,9 @@ class StockAuditItem {
   });
 
   bool get isUnfair => verdict == 'unfair';
+
+  /// Selisihnya masih di dalam batas wajar.
+  bool get isFair => verdict == 'fair';
 
   /// Kekurangan = (sistem − retur) − fisik. Positif = kurang, negatif = lebih.
   double get shortage => systemQty - returnedQty - physicalQty;

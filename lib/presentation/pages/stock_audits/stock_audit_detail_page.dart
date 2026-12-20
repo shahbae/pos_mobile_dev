@@ -437,9 +437,11 @@ class _StockAuditDetailPageState extends ConsumerState<StockAuditDetailPage> {
 
   String _fmtSigned(double v) => v > 0 ? '+${_fmtQty(v)}' : _fmtQty(v);
 
-  /// Total estimasi kerugian dari semua item yang stoknya kurang.
+  /// Total estimasi kerugian dari semua item yang stoknya kurang, lalu
+  /// kerugian tanpa barang yang selisihnya masih wajar (no. 107). Opname tanpa
+  /// penilaian wajar (jenis umum, opname lama) hanya menampilkan totalnya.
   Widget _lossSummary(StockAudit audit) {
-    final totalLoss = audit.items.fold<double>(0, (s, it) => s + it.lossValue);
+    final totalLoss = audit.totalLoss;
     if (totalLoss <= 0) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 16),
@@ -450,18 +452,33 @@ class _StockAuditDetailPageState extends ConsumerState<StockAuditDetailPage> {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppTheme.danger.withOpacity(0.25)),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Estimasi Kerugian',
-                style: TextStyle(fontWeight: FontWeight.w800, color: AppTheme.danger)),
-            Text(formatRupiah(totalLoss),
-                style: const TextStyle(fontWeight: FontWeight.w900, color: AppTheme.danger, fontSize: 16)),
+            _lossRow('Estimasi Kerugian', totalLoss),
+            if (audit.hasVerdicts) ...[
+              const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider(height: 1)),
+              _lossRow('Di luar batas wajar', audit.unfairLoss),
+              const SizedBox(height: 2),
+              const Text('Barang yang selisihnya masih wajar tidak dihitung.',
+                  style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+            ],
           ],
         ),
       ),
     );
   }
+
+  Widget _lossRow(String label, double value) => Row(
+        children: [
+          Expanded(
+            child: Text(label, style: const TextStyle(fontWeight: FontWeight.w800, color: AppTheme.danger)),
+          ),
+          const SizedBox(width: 12),
+          Text(formatRupiah(value),
+              style: const TextStyle(fontWeight: FontWeight.w900, color: AppTheme.danger, fontSize: 16)),
+        ],
+      );
 
   String _fmtQty(double q) => q == q.roundToDouble() ? q.toInt().toString() : q.toString();
 

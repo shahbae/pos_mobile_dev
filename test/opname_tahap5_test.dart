@@ -249,6 +249,43 @@ void main() {
       expect(find.textContaining('Selisihnya melewati batas wajar'), findsOneWidget);
     });
 
+    // No. 107 (20 Des), angka nyata Opname #651 Juntikebon: dua barang di luar
+    // batas, satu masih wajar, satu lebih (tidak pernah dihitung rugi).
+    Map<String, dynamic> lossJson({bool verdicts = true}) {
+      Map<String, dynamic> item(int id, String name, String diff, String value, String verdict) => {
+            'id': id, 'material_id': id, 'item_name': name, 'system_qty': '2000', 'physical_qty': '1000',
+            'diff': diff, 'unit_value': value, 'unit': 'pcs', 'reason': 'sudah', //
+            if (verdicts) 'verdict': verdict,
+          };
+      return {
+        ..._auditJson(reason: 'sudah', status: 'approved', missing: 0),
+        'items': [
+          item(1, 'Creamer', '-331', '63.69', 'fair'),
+          item(2, 'Sedotan kecil', '-194', '66', 'unfair'),
+          item(3, 'Tutup Cup', '-4', '300', 'unfair'),
+          item(4, 'Sedotan Besar', '5', '100', 'unfair'),
+        ],
+      };
+    }
+
+    testWidgets('kerugian: total dan yang di luar batas wajar', (tester) async {
+      final repo = _Repo()..audit = StockAudit.fromJson(lossJson());
+      expect(repo.audit.totalLoss, closeTo(35085.39, 0.01));
+      expect(repo.audit.unfairLoss, 14004);
+      await _pump(tester, const StockAuditDetailPage(auditId: 41), repo, roles: ['supervisor']);
+      await tester.scrollUntilVisible(find.text('Di luar batas wajar'), 200, scrollable: find.byType(Scrollable).first);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Estimasi Kerugian'), findsOneWidget);
+      expect(find.textContaining('14.004'), findsOneWidget);
+    });
+
+    testWidgets('opname tanpa batas wajar: hanya total kerugian', (tester) async {
+      final repo = _Repo()..audit = StockAudit.fromJson(lossJson(verdicts: false));
+      await _pump(tester, const StockAuditDetailPage(auditId: 41), repo, roles: ['supervisor']);
+      await tester.scrollUntilVisible(find.text('Estimasi Kerugian'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Di luar batas wajar'), findsNothing);
+    });
+
     testWidgets('karyawan: alasan bisa diisi, tanpa tombol Setujui', (tester) async {
       await _pump(tester, const StockAuditDetailPage(auditId: 41), _Repo());
       expect(tester.takeException(), isNull);
