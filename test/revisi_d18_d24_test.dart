@@ -111,6 +111,7 @@ Future<_FakeKitchen> _pumpKitchen(WidgetTester tester, Set<KitchenView> views, {
   await tester.pumpWidget(ProviderScope(
     overrides: [
       kitchenViewsProvider.overrideWithValue(views),
+      kitchenHandoverProvider.overrideWithValue(null),
       kitchenDisplayProvider.overrideWith((ref) => kitchen),
     ],
     child: MaterialApp(theme: AppTheme.lightTheme, home: const KitchenDisplayPage()),

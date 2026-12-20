@@ -72,16 +72,25 @@ Set<KitchenView> kitchenViewsForDuties(Iterable<String?> duties) {
   return views.isEmpty ? KitchenView.values.toSet() : views;
 }
 
+/// Serah tugas izin keluar di cabang aktif (no. 106), atau null.
+final kitchenHandoverProvider = Provider<MyDayHandover?>((ref) {
+  final branchId = ref.watch(authProvider.select((s) => s.branchId));
+  return ref.watch(myDayProvider).valueOrNull?.handoverAtBranch(branchId);
+});
+
 /// Karyawan melihat tampilan sesuai tugasnya di cabang aktif hari ini; selama
-/// lembur berjalan di sana, sesuai posisi lemburnya (bug K8). Owner, SPV,
-/// leader, dan produksi tidak bertugas lewat jadwal kasir/penyaji, jadi
-/// keduanya terbuka.
+/// lembur berjalan di sana, sesuai posisi lemburnya (bug K8). Tugas yang
+/// diserahkan saat izin keluar pindah ke penerimanya (no. 106), jadi hasilnya
+/// KOSONG bagi yang sedang menyerahkan. Owner, SPV, leader, dan produksi tidak
+/// bertugas lewat jadwal kasir/penyaji, jadi keduanya terbuka.
 final kitchenViewsProvider = Provider<Set<KitchenView>>((ref) {
   final auth = ref.watch(authProvider);
   if (!isDutyGated(auth.held)) return KitchenView.values.toSet();
   final day = ref.watch(myDayProvider).valueOrNull;
   if (day == null) return KitchenView.values.toSet();
-  return kitchenViewsForDuties(day.dutiesAtBranch(auth.branchId));
+  final duties = day.monitoringDutiesAtBranch(auth.branchId);
+  if (duties.isEmpty && (day.handoverAtBranch(auth.branchId)?.isHandedOver ?? false)) return const {};
+  return kitchenViewsForDuties(duties);
 });
 
 /// Pita monitoring kasir di kepala Pilih Produk (revisi owner 21 Nov 2026):

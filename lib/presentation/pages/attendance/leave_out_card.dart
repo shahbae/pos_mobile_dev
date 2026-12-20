@@ -96,7 +96,7 @@ class _LeaveOutMenuCardState extends ConsumerState<LeaveOutMenuCard> {
           .read(attendanceRepositoryProvider)
           .startLeaveOut(reason: input.reason, handoverUserId: input.handoverUserId);
       if (!mounted) return;
-      ref.invalidate(onDutyProvider);
+      refreshMyDay(ref);
       _snack('Izin keluar tercatat. Ketuk "Saya sudah kembali" begitu kembali.');
     } catch (e) {
       if (mounted) _snack('$e', error: true);
@@ -110,7 +110,7 @@ class _LeaveOutMenuCardState extends ConsumerState<LeaveOutMenuCard> {
     try {
       await ref.read(attendanceRepositoryProvider).endLeaveOut(id);
       if (!mounted) return;
-      ref.invalidate(onDutyProvider);
+      refreshMyDay(ref);
       _snack('Selamat bekerja lagi. Jam kembali tercatat.');
     } catch (e) {
       if (mounted) _snack('$e', error: true);
