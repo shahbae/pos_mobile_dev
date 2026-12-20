@@ -28,6 +28,30 @@ PosCatalogFetch _fetch() => PosCatalogFetch.fromJson(
     jsonDecode(jsonEncode(_answer)) as Map<String, dynamic>,
     fetchedAt: DateTime(2026, 10, 10, 13, 5));
 
+/// Katalog yang produk pertamanya berkomisi 🔥 dan berpoin ⭐.
+PosCatalogFetch _fetchUpsell() {
+  final j = jsonDecode(jsonEncode(_answer)) as Map<String, dynamic>;
+  void tandai(dynamic node) {
+    if (node is Map) {
+      if (node['name'] == 'Es Teh' && node.containsKey('selling_price')) {
+        node['upsell_commission'] = 1000;
+        node['is_upsell'] = true;
+      }
+      node.values.forEach(tandai);
+    } else if (node is List) {
+      node.forEach(tandai);
+    }
+  }
+
+  tandai(j);
+  return PosCatalogFetch.fromJson(j, fetchedAt: DateTime(2026, 10, 10, 13, 5));
+}
+
+class _UpsellRepo extends _Repo {
+  @override
+  Future<PosCatalogFetch> fetch({String? version}) async => _fetchUpsell();
+}
+
 class _Repo implements PosCatalogRepository {
   final Object? failure;
   _Repo({this.failure});
@@ -92,6 +116,25 @@ void main() {
   setUpAll(() async {
     await initializeDateFormatting('id_ID', null);
     Intl.defaultLocale = 'id_ID';
+  });
+
+  // Revisi owner 12 Des (K5): 🔥/⭐ besar di sebelah kiri tombol +.
+  testWidgets('tanda komisi dan poin ada di samping tombol +, muat di HP kecil', (tester) async {
+    final container = _container(repo: _UpsellRepo());
+    await _pump(tester, container, const ProductTransactionPage());
+    // HP 360 dp: kartu tersempit.
+    tester.view.physicalSize = const Size(360, 760);
+    await tester.pumpAndSettle();
+
+    final badge = find.byType(UpsellBadges);
+    expect(badge, findsOneWidget, reason: 'hanya produk yang ditandai');
+    expect(find.text('🔥⭐'), findsOneWidget);
+    final plus = [
+      for (var i = 0; i < find.byIcon(Icons.add).evaluate().length; i++) tester.getRect(find.byIcon(Icons.add).at(i)),
+    ].firstWhere((r) => (r.center.dy - tester.getCenter(badge).dy).abs() < 12 && r.left >= tester.getRect(badge).right);
+    expect(plus.left - tester.getRect(badge).right, lessThan(20));
+    expect(tester.takeException(), isNull);
+    await _close(tester, container);
   });
 
   testWidgets('daftar produk POS berisi menu dari katalog, bisa dicari', (tester) async {

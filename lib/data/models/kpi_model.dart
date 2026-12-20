@@ -999,7 +999,7 @@ class DeepCleanItem {
   /// `missing`, `done` (kiriman lama: `pending`, `approved`, `rejected`).
   final String status;
 
-  /// Dikirim sesudah jendela ditutup (01.00).
+  /// Dikirim sesudah jam tutupnya.
   final bool late;
   final String? photoUrl;
   final DateTime? takenAt;
@@ -1032,9 +1032,9 @@ class DeepCleanItem {
   );
 }
 
-/// Deep cleaning outlet (revisi owner 9 Des, R8): tiap outlet punya hari
-/// sendiri, dikerjakan Shift 2 pukul 22.30–01.00. Satu ceklis bersama untuk
-/// kasir dan penyaji Shift 2 hari itu.
+/// Deep cleaning outlet (revisi owner 9 Des R8, 13 Des J5): Shift 1 dan Shift 2
+/// punya hari, jam, dan butir sendiri, semuanya dari server. Satu ceklis bersama
+/// untuk kasir dan penyaji shift itu.
 class DeepCleanSet {
   final int branchId;
   final String branchName;
@@ -1043,7 +1043,10 @@ class DeepCleanSet {
   final int weekday;
   final String weekdayLabel;
 
-  /// Pengguna absen Shift 2 di hari deep cleaning dan bertugas kasir/penyaji.
+  /// Shift yang mengerjakan ceklis ini, "Shift 1" atau "Shift 2".
+  final String shiftLabel;
+
+  /// Pengguna absen shift itu di hari deep cleaning dan bertugas kasir/penyaji.
   final bool eligible;
   final String date;
   final DateTime? opensAt;
@@ -1066,6 +1069,7 @@ class DeepCleanSet {
     this.branchName = '',
     this.weekday = 0,
     this.weekdayLabel = '',
+    this.shiftLabel = 'Shift 2',
     this.eligible = false,
     this.date = '',
     this.opensAt,
@@ -1090,6 +1094,7 @@ class DeepCleanSet {
     branchName: '${j['branch_name'] ?? ''}',
     weekday: _int(j['weekday']),
     weekdayLabel: '${j['weekday_label'] ?? ''}',
+    shiftLabel: _str(j['shift_label']) ?? 'Shift 2',
     eligible: _bool(j['eligible']),
     date: _ymd(j['date']),
     opensAt: _time(j['opens_at']),
@@ -1104,26 +1109,3 @@ class DeepCleanSet {
     items: [for (final m in _maps(j['items'])) DeepCleanItem.fromJson(m)],
   );
 }
-
-/// Komisi up-sell pengguna periode gaji berjalan (revisi owner 9 Des, T4):
-/// Rp per unit produk 🔥 yang ia jual, dibayar terpisah dari gaji.
-class MyUpsellCommission {
-  final String period;
-  final String from;
-  final String to;
-  final int units;
-  final int amount;
-  final bool transferred;
-
-  const MyUpsellCommission({this.period = '', this.from = '', this.to = '', this.units = 0, this.amount = 0, this.transferred = false});
-
-  factory MyUpsellCommission.fromJson(Map<String, dynamic> j) => MyUpsellCommission(
-    period: '${j['period'] ?? ''}',
-    from: '${j['from'] ?? ''}',
-    to: '${j['to'] ?? ''}',
-    units: _int(j['units']),
-    amount: _int(j['amount']),
-    transferred: _bool(j['transferred']),
-  );
-}
-

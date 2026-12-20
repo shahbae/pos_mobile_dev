@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/payroll_model.dart';
+import '../models/upsell_wallet_model.dart';
 import '../services/api_services.dart';
 
 /// Slip gaji, pinjaman, dan serah pinjaman tunai (Tahap 2 SDM).
@@ -65,6 +66,22 @@ class PayrollRepository {
 
   Future<LoanModel> cancelLoan(int id) =>
       _one(() => api.dio.post('/me/loans/$id/cancel'), LoanModel.fromJson, 'Gagal membatalkan');
+
+  /// Dompet komisi up-sell: saldo, riwayat per periode, dan pencairannya.
+  Future<UpsellWallet> myUpsellWallet() =>
+      _one(() => api.dio.get('/me/upsell-wallet'), UpsellWallet.fromJson, 'Gagal memuat dompet komisi');
+
+  Future<UpsellWithdrawal> requestUpsellWithdrawal(int amount) => _one(
+        () => api.dio.post('/me/upsell-wallet/withdrawals', data: {'amount': amount}),
+        UpsellWithdrawal.fromJson,
+        'Gagal mengajukan pencairan',
+      );
+
+  Future<UpsellWithdrawal> cancelUpsellWithdrawal(int id) => _one(
+        () => api.dio.post('/me/upsell-wallet/withdrawals/$id/cancel'),
+        UpsellWithdrawal.fromJson,
+        'Gagal membatalkan',
+      );
 
   /// Pinjaman tunai yang ditunjuk finance ke laci cabang di token.
   Future<List<LoanModel>> cashPending() => _list(

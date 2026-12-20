@@ -5,7 +5,7 @@
 int _int(dynamic v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '') ?? 0;
 
 /// Orang yang bisa dipesankan jatah: sudah absen masuk hari ini di lokasi
-/// mana pun (`GET /allowance/recipients`).
+/// mana pun, atau owner (`GET /allowance/recipients`).
 class AllowanceRecipient {
   final int userId;
   final String name;
@@ -15,12 +15,16 @@ class AllowanceRecipient {
   /// Absen terakhirnya hari ini di outlet ini — ditampilkan paling atas.
   final bool atThisBranch;
 
+  /// Owner mendapat jatah harian tanpa absen; server menaruhnya di semua outlet.
+  final bool isOwner;
+
   const AllowanceRecipient({
     required this.userId,
     required this.name,
     required this.balance,
     this.locationName = '',
     this.atThisBranch = false,
+    this.isOwner = false,
   });
 
   factory AllowanceRecipient.fromJson(Map<String, dynamic> j) => AllowanceRecipient(
@@ -29,7 +33,15 @@ class AllowanceRecipient {
         balance: _int(j['balance']),
         locationName: j['location_name']?.toString() ?? '',
         atThisBranch: j['at_this_branch'] == true,
+        isOwner: j['is_owner'] == true,
       );
+
+  /// Keterangan di bawah nama pada daftar penerima.
+  String get origin => isOwner
+      ? 'Owner'
+      : atThisBranch
+          ? 'Absen di sini'
+          : 'Absen di $locationName';
 }
 
 /// Satu mutasi saldo jatah hari ini.
@@ -38,6 +50,7 @@ class AllowanceEntry {
   static const overtime = 'overtime';
   static const overtimeCancel = 'overtime_cancel';
   static const order = 'order';
+  static const owner = 'owner';
 
   final String kind;
 
@@ -60,6 +73,7 @@ class AllowanceEntry {
         overtime => 'Lembur',
         overtimeCancel => 'Lembur dibatalkan',
         order => 'Pesanan jatah',
+        owner => 'Jatah harian owner',
         _ => kind,
       };
 }
@@ -80,6 +94,11 @@ class MyAllowance {
             if (e is Map) AllowanceEntry.fromJson(Map<String, dynamic>.from(e)),
         ],
       );
+
+  /// Keterangan asal saldo di bawah angkanya.
+  String get sourceNote => entries.any((e) => e.kind == AllowanceEntry.owner)
+      ? 'Jatah harian owner, tanpa absen. Hangus tiap 00.00.'
+      : 'Didapat dari absen masuk dan lembur. Hangus tiap 00.00.';
 }
 
 class AllowanceOrderItem {

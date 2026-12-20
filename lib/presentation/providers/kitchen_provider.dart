@@ -8,6 +8,7 @@ import 'package:pos_mobile/data/models/kitchen_order_model.dart';
 import 'package:pos_mobile/data/repositories/kitchen_repository.dart';
 import 'package:pos_mobile/data/services/push_service.dart';
 import 'package:pos_mobile/data/services/sse_client.dart';
+import 'package:pos_mobile/presentation/providers/attendance_provider.dart';
 import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 
 /// Nama event SSE — kontrak bersama dengan `internal/realtime/hub.go`.
@@ -15,6 +16,9 @@ import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 const _eventOrderPaid = 'order.paid';
 const _eventOrderStatusChanged = 'order.status_changed';
 const _eventOrderVoided = 'order.voided';
+
+/// Serah tugas izin keluar dimulai atau berakhir di cabang ini (no. 106).
+const _eventDutyChanged = 'duty.changed';
 
 class KitchenDisplayState {
   final List<KitchenOrder> orders;
@@ -65,8 +69,9 @@ class KitchenDisplayState {
 }
 
 class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
-  KitchenDisplayNotifier(this._repo, this._branchId, {void Function(String tag)? silenceAlarm})
+  KitchenDisplayNotifier(this._repo, this._branchId, {void Function(String tag)? silenceAlarm, void Function()? onDutyChanged})
       : _silence = silenceAlarm ?? _noSilence,
+        _onDutyChanged = onDutyChanged ?? _noop,
         super(const KitchenDisplayState());
 
   final KitchenRepository _repo;
@@ -78,6 +83,12 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
   final void Function(String tag) _silence;
   static void _noSilence(String _) {}
 
+  /// Membaca ulang tugas hari ini: dipanggil saat server mengabarkan serah
+  /// tugas, saat layar dibuka, tiap notifikasi masuk, dan berkala, supaya
+  /// Monitoring berpindah walau salah satu jalur kabarnya gagal.
+  final void Function() _onDutyChanged;
+  static void _noop() {}
+
   SseClient? _sse;
   StreamSubscription<SseEvent>? _eventSub;
   bool _disposed = false;
@@ -88,7 +99,13 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
   /// tidak sampai.
   Timer? _resync;
   static const _resyncEvery = Duration(minutes: 2);
-  void _onPush() => unawaited(_loadSnapshot());
+  void _onPush() => _resyncAll();
+
+  void _resyncAll() {
+    if (_disposed) return;
+    _onDutyChanged();
+    unawaited(_loadSnapshot());
+  }
 
   /// Tarik snapshot lalu sambungkan stream. Aman dipanggil berulang —
   /// koneksi lama ditutup dulu (dipakai juga saat app kembali dari background).
@@ -96,6 +113,7 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
     if (_disposed) return;
     await _teardown();
 
+    _onDutyChanged();
     await _loadSnapshot();
     if (_disposed) return;
 
@@ -114,7 +132,7 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
     );
     _sse = sse;
     _eventSub = sse.events.listen(_onEvent);
-    _resync = Timer.periodic(_resyncEvery, (_) => unawaited(_loadSnapshot()));
+    _resync = Timer.periodic(_resyncEvery, (_) => _resyncAll());
     PushService.received.addListener(_onPush);
     await sse.connect();
   }
@@ -149,6 +167,10 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
 
   void _onEvent(SseEvent event) {
     if (_disposed) return;
+    if (event.name == _eventDutyChanged) {
+      _onDutyChanged();
+      return;
+    }
 
     final KitchenOrder order;
     try {
@@ -347,5 +369,10 @@ final kitchenDisplayProvider = StateNotifierProvider.autoDispose<
   // punya branchId. Owner tanpa cabang aktif tidak boleh membuka layar ini
   // (halaman meminta pilih cabang dulu).
   final branchId = ref.watch(authProvider).branchId;
-  return KitchenDisplayNotifier(repo, branchId, silenceAlarm: (tag) => unawaited(PushService.cancelTag(tag)));
+  return KitchenDisplayNotifier(
+    repo,
+    branchId,
+    silenceAlarm: (tag) => unawaited(PushService.cancelTag(tag)),
+    onDutyChanged: () => ref.invalidate(myDayProvider),
+  );
 });
