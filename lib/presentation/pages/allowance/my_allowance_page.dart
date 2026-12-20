@@ -135,8 +135,8 @@ class _Today extends StatelessWidget {
           Text(formatRupiah(a.balance),
               style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: AppTheme.brandBlue)),
           const SizedBox(height: 4),
-          const Text('Didapat dari absen masuk dan lembur. Hangus tiap 00.00.',
-              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+          Text(a.sourceNote,
+              style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
           if (a.entries.isNotEmpty) ...[
             const Divider(height: 24, color: AppTheme.borderLight),
             for (final e in a.entries)

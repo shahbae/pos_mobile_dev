@@ -72,7 +72,7 @@ class _RecipientSheetState extends ConsumerState<_RecipientSheet> {
                       Text("Penerima Jatah", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                       SizedBox(height: 2),
                       Text(
-                        "Yang sudah absen masuk hari ini. Saldo hangus tiap 00.00.",
+                        "Yang sudah absen masuk hari ini, dan owner. Saldo hangus tiap 00.00.",
                         style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                       ),
                     ],
@@ -163,7 +163,7 @@ class _RecipientSheetState extends ConsumerState<_RecipientSheet> {
         return ListTile(
           enabled: !empty,
           title: Text(r.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Text(r.atThisBranch ? "Absen di sini" : "Absen di ${r.locationName}"),
+          subtitle: Text(r.origin),
           trailing: Text(
             empty ? "Habis" : formatRupiah(r.balance),
             style: TextStyle(
