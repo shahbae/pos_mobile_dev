@@ -8,6 +8,7 @@ import 'package:pos_mobile/data/models/kitchen_order_model.dart';
 import 'package:pos_mobile/presentation/pages/kitchen/kitchen_display_page.dart';
 import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 import 'package:pos_mobile/presentation/providers/kitchen_provider.dart';
+import 'package:pos_mobile/presentation/providers/pickup_print_provider.dart';
 import 'package:pos_mobile/presentation/widgets/pickup_actions.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 
@@ -305,6 +306,23 @@ Future<void> _showWebOrderSheet(BuildContext context, WidgetRef ref, KitchenOrde
                 ],
               ],
             ),
+            if (showPickupPrintButton(order, ref.read(pickupPrintedHereProvider)))
+              TextButton.icon(
+                onPressed: () async {
+                  final print = ref.read(webPickupPrinterProvider);
+                  final messenger = ScaffoldMessenger.of(context);
+                  Navigator.pop(ctx);
+                  final err = await print(order);
+                  messenger
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(SnackBar(
+                      content: Text(err ?? 'Nota ${webPickupBanner(order)} tercetak.'),
+                      backgroundColor: err == null ? AppTheme.brandGreenDark : AppTheme.danger,
+                    ));
+                },
+                icon: const Icon(Icons.print, size: 18),
+                label: const Text('Cetak nota'),
+              ),
             const SizedBox(height: 4),
             Text(
               due || at == null

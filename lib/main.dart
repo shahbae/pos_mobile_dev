@@ -15,6 +15,7 @@ import 'package:pos_mobile/presentation/pages/dashboard/dashboard_page.dart';
 import 'package:pos_mobile/presentation/pages/login_page.dart';
 import 'package:pos_mobile/presentation/widgets/app_update_gate.dart';
 import 'package:pos_mobile/presentation/widgets/auto_checkout_watcher.dart';
+import 'package:pos_mobile/presentation/widgets/pickup_print_watcher.dart';
 import 'package:pos_mobile/presentation/widgets/push_binder.dart';
 import 'package:pos_mobile/presentation/widgets/reminder_gate.dart';
 
@@ -68,7 +69,8 @@ class MyApp extends ConsumerWidget {
             child: AutoCheckoutWatcher(
               child: isAttendanceOnly(auth.role)
                   ? const AttendancePage(isRoot: true)
-                  : const DashboardPage(),
+                  // Nota pesanan web keluar otomatis di HP kasir (PU13).
+                  : const PickupPrintWatcher(child: DashboardPage()),
             ),
           ),
         );

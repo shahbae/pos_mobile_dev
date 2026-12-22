@@ -75,14 +75,9 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
     super.dispose();
   }
 
-  /// Maju satu tahap. Pesanan web yang baru saja Siap (server menerima)
-  /// langsung dicetak notanya ke printer kasir (revisi owner 9 Des, W11).
-  Future<void> _advance(KitchenOrder order) async {
-    final toReady = order.isWebPickup && nextKitchenStatus(order.status) == kitchenStatusReady;
-    final ok = await ref.read(kitchenDisplayProvider.notifier).advance(order);
-    if (ok && toReady && mounted) await _printPickup(order);
-  }
-
+  /// Cetak nota pesanan web dari kartu. Cetak otomatisnya di HP kasir, bukan di
+  /// HP yang menekan Siap (PU13, `PickupPrintWatcher`); tombol ini untuk yang
+  /// gagal atau belum sempat tercetak.
   Future<void> _printPickup(KitchenOrder order) async {
     final err = await ref.read(webPickupPrinterProvider)(order);
     if (!mounted) return;
@@ -189,16 +184,15 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
                                     // Pesanan web diserahkan lewat Selesai (pilih
                                     // kantong & sedotan), bukan Diserahkan.
                                     final webHandover = web && order.status == kitchenStatusReady;
-                                    final printFailed = web && ref.watch(pickupPrintFailedProvider).contains(order.id);
+                                    final canPrint = cashier && showPickupPrintButton(order, ref.watch(pickupPrintedHereProvider));
                                     return _OrderCard(
                                       order: order,
                                       canAdvance: kitchenViewCanAdvance(view, order.status),
                                       actionLabel: webHandover ? 'Selesai' : null,
                                       onAdvance: webHandover
                                           ? () => showPickupCompleteSheet(context, order)
-                                          : () => _advance(order),
-                                      // W11: nota web yang gagal tercetak saat Siap.
-                                      onReprint: printFailed && order.status == kitchenStatusReady ? () => _printPickup(order) : null,
+                                          : () => notifier.advance(order),
+                                      onPrint: canPrint ? () => _printPickup(order) : null,
                                       // Ditinggal: tugas kasir (revisi 21 Nov),
                                       // hanya untuk pesanan Siap (revisi 8 Des,
                                       // P2). Pesanan web memakai Tidak diambil.
@@ -456,8 +450,8 @@ class _OrderCard extends StatelessWidget {
   /// Web Pickup: Gagal sistem (owner, SPV, leader). Null = tidak ditawarkan.
   final VoidCallback? onFail;
 
-  /// Web Pickup: nota gagal tercetak saat Siap → Cetak ulang (W11).
-  final VoidCallback? onReprint;
+  /// Web Pickup: nota belum tercetak → Cetak nota (PU13).
+  final VoidCallback? onPrint;
 
   const _OrderCard({
     required this.order,
@@ -468,7 +462,7 @@ class _OrderCard extends StatelessWidget {
     this.showNoShow = false,
     this.onNoShow,
     this.onFail,
-    this.onReprint,
+    this.onPrint,
   });
 
   @override
@@ -619,11 +613,11 @@ class _OrderCard extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                        if (onReprint != null) ...[
+                        if (onPrint != null) ...[
                           TextButton.icon(
-                            onPressed: onReprint,
+                            onPressed: onPrint,
                             icon: const Icon(Icons.print, size: 16),
-                            label: const Text('Cetak ulang', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                            label: const Text('Cetak nota', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
                             style: TextButton.styleFrom(foregroundColor: AppTheme.danger, padding: const EdgeInsets.symmetric(horizontal: 8)),
                           ),
                           const SizedBox(width: 4),
