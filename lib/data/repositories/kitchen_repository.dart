@@ -101,6 +101,18 @@ class KitchenRepository {
   /// keluar dan uangnya dikembalikan Finance.
   Future<void> markPickupFailed(int pickupId, String reason) => _pickupAction(pickupId, 'fail', {'reason': reason});
 
+  /// Minta jatah mencetak nota pesanan yang Siap (PU13). Hanya satu HP yang
+  /// mendapat true, jadi dua HP kasir tidak mencetak dua kali.
+  Future<bool> claimPickupPrint(int pickupId, String device) async {
+    final res = await api.dio.post('/pickup-orders/$pickupId/print-claim', data: {'device': device});
+    final data = res.data is Map ? res.data['data'] : null;
+    return data is Map && data['granted'] == true;
+  }
+
+  /// Hasil cetak: true = tercetak (semua HP berhenti), false = jatah dilepas.
+  Future<void> finishPickupPrint(int pickupId, String device, {required bool printed}) =>
+      api.dio.post('/pickup-orders/$pickupId/print-result', data: {'device': device, 'printed': printed});
+
   /// Pesan galat server untuk tombol Web Pickup sudah kalimat siap tampil
   /// (stok kantong kurang 422, sudah selesai / belum jam ambil 409, dst.).
   Future<void> _pickupAction(int pickupId, String action, Map<String, dynamic>? body) async {

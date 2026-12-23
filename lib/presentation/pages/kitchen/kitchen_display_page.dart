@@ -4,9 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-import 'package:pos_mobile/core/auth/role_access.dart';
 import 'package:pos_mobile/data/models/kitchen_order_model.dart';
-import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 import 'package:pos_mobile/presentation/providers/duty_provider.dart';
 import 'package:pos_mobile/presentation/providers/kitchen_provider.dart';
 import 'package:pos_mobile/presentation/providers/pickup_print_provider.dart';
@@ -75,14 +73,9 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
     super.dispose();
   }
 
-  /// Maju satu tahap. Pesanan web yang baru saja Siap (server menerima)
-  /// langsung dicetak notanya ke printer kasir (revisi owner 9 Des, W11).
-  Future<void> _advance(KitchenOrder order) async {
-    final toReady = order.isWebPickup && nextKitchenStatus(order.status) == kitchenStatusReady;
-    final ok = await ref.read(kitchenDisplayProvider.notifier).advance(order);
-    if (ok && toReady && mounted) await _printPickup(order);
-  }
-
+  /// Cetak nota pesanan web dari kartu. Cetak otomatisnya di HP kasir, bukan di
+  /// HP yang menekan Siap (PU13, `PickupPrintWatcher`); tombol ini untuk yang
+  /// gagal atau belum sempat tercetak.
   Future<void> _printPickup(KitchenOrder order) async {
     final err = await ref.read(webPickupPrinterProvider)(order);
     if (!mounted) return;
@@ -107,7 +100,7 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
     // Peran hanya dibaca bila ada pesanan web: layar kasir biasa tidak
     // bergantung pada sesi login sama sekali (sama seperti sebelum Tahap 8).
     final hasWeb = state.scheduled.isNotEmpty || state.orders.any((o) => o.isWebPickup);
-    final canFail = hasWeb && canMarkPickupFailed(ref.watch(authProvider).held);
+    final canFail = hasWeb && ref.watch(canMarkPickupFailedProvider);
 
     ref.listen<KitchenDisplayState>(kitchenDisplayProvider, (prev, next) {
       final err = next.error;
@@ -189,16 +182,15 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
                                     // Pesanan web diserahkan lewat Selesai (pilih
                                     // kantong & sedotan), bukan Diserahkan.
                                     final webHandover = web && order.status == kitchenStatusReady;
-                                    final printFailed = web && ref.watch(pickupPrintFailedProvider).contains(order.id);
+                                    final canPrint = cashier && showPickupPrintButton(order, ref.watch(pickupPrintedHereProvider));
                                     return _OrderCard(
                                       order: order,
                                       canAdvance: kitchenViewCanAdvance(view, order.status),
                                       actionLabel: webHandover ? 'Selesai' : null,
                                       onAdvance: webHandover
                                           ? () => showPickupCompleteSheet(context, order)
-                                          : () => _advance(order),
-                                      // W11: nota web yang gagal tercetak saat Siap.
-                                      onReprint: printFailed && order.status == kitchenStatusReady ? () => _printPickup(order) : null,
+                                          : () => notifier.advance(order),
+                                      onPrint: canPrint ? () => _printPickup(order) : null,
                                       // Ditinggal: tugas kasir (revisi 21 Nov),
                                       // hanya untuk pesanan Siap (revisi 8 Des,
                                       // P2). Pesanan web memakai Tidak diambil.
@@ -389,7 +381,7 @@ class _ScheduledSectionState extends State<_ScheduledSection> {
                             tooltip: 'Lainnya',
                             icon: const Icon(Icons.more_vert, size: 20),
                             onSelected: (_) => widget.onFail!(o),
-                            itemBuilder: (_) => const [PopupMenuItem(value: 'fail', child: Text('Gagal sistem'))],
+                            itemBuilder: (_) => const [PopupMenuItem(value: 'fail', child: Text('Tidak bisa dibuat'))],
                           ),
                       ],
                     );
@@ -453,11 +445,11 @@ class _OrderCard extends StatelessWidget {
   final bool showNoShow;
   final VoidCallback? onNoShow;
 
-  /// Web Pickup: Gagal sistem (owner, SPV, leader). Null = tidak ditawarkan.
+  /// Web Pickup: Tidak bisa dibuat. Null = tidak ditawarkan.
   final VoidCallback? onFail;
 
-  /// Web Pickup: nota gagal tercetak saat Siap → Cetak ulang (W11).
-  final VoidCallback? onReprint;
+  /// Web Pickup: nota belum tercetak → Cetak nota (PU13).
+  final VoidCallback? onPrint;
 
   const _OrderCard({
     required this.order,
@@ -468,7 +460,7 @@ class _OrderCard extends StatelessWidget {
     this.showNoShow = false,
     this.onNoShow,
     this.onFail,
-    this.onReprint,
+    this.onPrint,
   });
 
   @override
@@ -619,11 +611,11 @@ class _OrderCard extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                        if (onReprint != null) ...[
+                        if (onPrint != null) ...[
                           TextButton.icon(
-                            onPressed: onReprint,
+                            onPressed: onPrint,
                             icon: const Icon(Icons.print, size: 16),
-                            label: const Text('Cetak ulang', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                            label: const Text('Cetak nota', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
                             style: TextButton.styleFrom(foregroundColor: AppTheme.danger, padding: const EdgeInsets.symmetric(horizontal: 8)),
                           ),
                           const SizedBox(width: 4),
@@ -650,7 +642,7 @@ class _OrderCard extends StatelessWidget {
                             icon: const Icon(Icons.more_vert, size: 20),
                             padding: EdgeInsets.zero,
                             onSelected: (_) => onFail!(),
-                            itemBuilder: (_) => const [PopupMenuItem(value: 'fail', child: Text('Gagal sistem'))],
+                            itemBuilder: (_) => const [PopupMenuItem(value: 'fail', child: Text('Tidak bisa dibuat'))],
                           ),
                         if (actionLabel != null)
                           FilledButton(

@@ -133,14 +133,17 @@ String kitchenStatusLabel(String status) {
 
 /// Bagian Web Pickup sebuah kartu (`pickup` di JSON): nomor P yang disebut
 /// pelanggan, jam ambil, dan id pesanan web untuk tombol Selesai / Tidak
-/// diambil / Gagal sistem (`/pickup-orders/:id/…`).
+/// diambil / Tidak bisa dibuat (`/pickup-orders/:id/…`).
 class KitchenPickup {
   final int id;
   final String orderNo;
   final DateTime? pickupAt;
   final String customerName;
 
-  const KitchenPickup({required this.id, this.orderNo = '', this.pickupAt, this.customerName = ''});
+  /// Notanya sudah tercetak di salah satu HP kasir (PU13).
+  final bool printed;
+
+  const KitchenPickup({required this.id, this.orderNo = '', this.pickupAt, this.customerName = '', this.printed = false});
 
   factory KitchenPickup.fromJson(Map<String, dynamic> json) {
     final raw = json['pickup_at']?.toString();
@@ -149,6 +152,7 @@ class KitchenPickup {
       orderNo: json['order_no']?.toString() ?? '',
       pickupAt: (raw == null || raw.isEmpty) ? null : DateTime.tryParse(raw)?.toLocal(),
       customerName: json['customer_name']?.toString() ?? '',
+      printed: json['printed'] == true,
     );
   }
 
@@ -348,6 +352,10 @@ class KitchenOrder {
 
   /// Pesanan dari web pelanggan (Tahap 8).
   bool get isWebPickup => pickup != null || source == kitchenSourceWebPickup;
+
+  /// Pesanan web yang notanya menunggu dicetak kasir: Siap dan belum tercetak
+  /// di HP mana pun (PU13).
+  bool get needsPickupPrint => pickup != null && status == kitchenStatusReady && !pickup!.printed;
 
   /// Nama pemesan: dari transaksi, atau dari pesanan web.
   String get displayCustomer => customerName.isNotEmpty ? customerName : (pickup?.customerName ?? '');
