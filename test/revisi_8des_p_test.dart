@@ -3,7 +3,6 @@ import 'package:pos_mobile/core/auth/role_access.dart';
 import 'package:pos_mobile/data/models/dashboard_operational_model.dart';
 import 'package:pos_mobile/data/models/sop_model.dart';
 import 'package:pos_mobile/data/models/kitchen_order_model.dart';
-import 'package:pos_mobile/data/models/kpi_model.dart';
 import 'package:pos_mobile/data/models/product_model.dart';
 import 'package:pos_mobile/presentation/pages/dashboard/tabs/home_tab.dart';
 import 'package:pos_mobile/presentation/providers/pickup_print_provider.dart';
@@ -94,13 +93,6 @@ void main() {
       expect(off.upsellCommission, 1000);
       expect(off.isUpsell, isTrue);
       expect(Product.fromJson({'id': 1, 'name': 'X', 'purchase_price': '0', 'selling_price': '1'}).upsellCommission, 0);
-    });
-
-    test('komisi bulan ini dibaca', () {
-      final m = MyUpsellCommission.fromJson({'period': '2026-12', 'from': '2026-11-26', 'to': '2026-12-25', 'units': 3, 'amount': 3000});
-      expect(m.amount, 3000);
-      expect(m.units, 3);
-      expect(m.transferred, isFalse);
     });
   });
 }

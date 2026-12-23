@@ -250,6 +250,12 @@ class KitchenOrder {
   /// Terisi untuk pesanan Web Pickup.
   final KitchenPickup? pickup;
 
+  /// Pesanan jatah (revisi 13 Des): nama penerimanya (K9), yang bisa berbeda
+  /// dari kasir yang memasukkan, dan jumlah kantong plastik yang dipakai (K10).
+  /// Kosong/0 untuk penjualan biasa dan dari server lama.
+  final String recipientName;
+  final int bagQty;
+
   const KitchenOrder({
     required this.id,
     required this.branchId,
@@ -265,6 +271,8 @@ class KitchenOrder {
     this.estimatedReadyAt,
     this.source = '',
     this.pickup,
+    this.recipientName = '',
+    this.bagQty = 0,
   });
 
   factory KitchenOrder.fromJson(Map<String, dynamic> json) {
@@ -292,6 +300,8 @@ class KitchenOrder {
           : DateTime.tryParse(rawReadyAt)?.toLocal(),
       source: json['source']?.toString() ?? '',
       pickup: json['pickup'] is Map ? KitchenPickup.fromJson(Map<String, dynamic>.from(json['pickup'] as Map)) : null,
+      recipientName: json['recipient_name']?.toString() ?? '',
+      bagQty: _toInt(json['bag_qty']) ?? 0,
     );
   }
 
@@ -311,8 +321,30 @@ class KitchenOrder {
       estimatedReadyAt: estimatedReadyAt,
       source: source,
       pickup: pickup,
+      recipientName: recipientName,
+      bagQty: bagQty,
     );
   }
+
+  /// Pesanan jatah karyawan (dibayar dari saldo jatah).
+  bool get isAllowance => paymentMethod == 'allowance';
+
+  /// Nama penerima jatah, kata pertama saja: untuk chip pita yang sempit.
+  String get recipientShort => recipientName.trim().split(RegExp(r'\s+')).first;
+
+  /// Penanda kantong plastik hanya untuk pesanan jatah (K10).
+  bool get allowanceWithBag => isAllowance && bagQty > 0;
+
+  /// Label metode bayar di kaki kartu Monitoring: "JATAH" menggantikan
+  /// "ALLOWANCE" (nama penerimanya ditulis di kepala kartu, [recipientLine]).
+  String get paymentLabel => isAllowance ? 'JATAH' : paymentMethod.toUpperCase();
+
+  /// Baris nama di kepala kartu dan lembar rincian: "Jatah Diyan Saputra".
+  /// Kosong bila bukan jatah atau server lama tidak mengirim namanya.
+  String get recipientLine => isAllowance && recipientName.isNotEmpty ? 'Jatah $recipientName' : '';
+
+  /// Teks penanda kantong: "Pakai kantong plastik" atau "… (2)".
+  String get bagLabel => bagQty > 1 ? 'Pakai kantong plastik ($bagQty)' : 'Pakai kantong plastik';
 
   /// Pesanan dari web pelanggan (Tahap 8).
   bool get isWebPickup => pickup != null || source == kitchenSourceWebPickup;

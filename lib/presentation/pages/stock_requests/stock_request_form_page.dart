@@ -62,8 +62,11 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
   late DateTime _neededBy;
   bool _neededByTouched = false;
 
-  /// Antar (delivery, bawaan) atau Pick up — revisi 8 Des T1.
-  late String _fulfillment;
+  /// Antar (delivery) atau Pick up — revisi 8 Des T1. Permintaan baru tanpa
+  /// pilihan bawaan (K2, revisi 12 Des): Ajukan mati sampai salah satu dipilih.
+  String? _fulfillment;
+
+  bool get _isPickup => _fulfillment == 'pickup';
 
   bool get _isEdit => widget.existing != null;
 
@@ -71,7 +74,7 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
   void initState() {
     super.initState();
     _noteCtrl.text = widget.existing?.note ?? '';
-    _fulfillment = widget.existing?.fulfillment ?? 'delivery';
+    _fulfillment = widget.existing?.fulfillment;
     final old = widget.existing?.neededBy;
     _neededBy = (old == null ? null : DateTime.tryParse(old)?.toLocal()) ?? defaultNeededBy(DateTime.now());
     // Permintaan lama tanpa tenggat: tenggat bawaan ikut dikirim saat disimpan.
@@ -139,10 +142,15 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
       _snack('Isi jumlah minimal satu barang dulu.');
       return;
     }
+    final fulfillment = _fulfillment;
+    if (fulfillment == null) {
+      _snack('Pilih Antar atau Pick up dulu.');
+      return;
+    }
 
     final sendNeededBy = !_isEdit || _neededByTouched;
     if (sendNeededBy) {
-      final problem = neededByProblem(_neededBy, DateTime.now());
+      final problem = neededByProblem(_neededBy, DateTime.now(), pickup: _isPickup);
       if (problem != null) {
         _snack(problem);
         return;
@@ -154,7 +162,7 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
       title: _isEdit ? 'Simpan perubahan permintaan?' : 'Kirim permintaan ke gudang?',
       message: '${items.length} jenis barang akan diajukan ke gudang, '
           'dibutuhkan paling lambat ${_neededByLabel(_neededBy)}. '
-          '${_fulfillment == 'pickup' ? 'Barang diambil sendiri ke gudang (pick up).' : 'Barang diantar kurir gudang.'}',
+          '${_isPickup ? 'Barang diambil sendiri ke gudang (pick up).' : 'Barang diantar kurir gudang.'}',
       confirmLabel: 'Ya, kirim',
     );
     if (!yakin || !mounted) return;
@@ -167,12 +175,12 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
           id: widget.existing!.id,
           note: _noteCtrl.text.trim(),
           neededBy: sendNeededBy ? _neededBy : null,
-          fulfillment: _fulfillment,
+          fulfillment: fulfillment,
           items: items,
         );
       } else {
         await repo.createRequest(
-            note: _noteCtrl.text.trim(), neededBy: _neededBy, fulfillment: _fulfillment, items: items);
+            note: _noteCtrl.text.trim(), neededBy: _neededBy, fulfillment: fulfillment, items: items);
       }
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -246,6 +254,10 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
                     : ListView(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                         children: [
+                          // K2: cara ambil dipilih paling dulu, karena batas
+                          // tenggatnya bergantung pada pilihan ini (K3).
+                          _fulfillmentField(),
+                          const SizedBox(height: 12),
                           for (final section in sections) ...[
                             _sectionHeader(
                                 _categoryLabels[section] ?? section,
@@ -265,8 +277,6 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
                             ],
                           ],
                           const SizedBox(height: 8),
-                          _fulfillmentField(),
-                          const SizedBox(height: 10),
                           _neededByField(),
                           const SizedBox(height: 10),
                           _noteField(),
@@ -494,7 +504,7 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.borderLight),
+        border: Border.all(color: _fulfillment == null ? Colors.orange.shade300 : AppTheme.borderLight),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -504,11 +514,15 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
           const SizedBox(height: 8),
           Row(
             children: [
-              option('delivery', Icons.local_shipping_outlined, 'Antar', 'Diantar kurir gudang'),
+              option('delivery', Icons.local_shipping_outlined, 'Antar', 'Diantar kurir gudang, tenggat min. 2 jam'),
               const SizedBox(width: 10),
-              option('pickup', Icons.directions_walk, 'Pick up', 'Diambil sendiri ke gudang'),
+              option('pickup', Icons.directions_walk, 'Pick up', 'Diambil sendiri ke gudang, tenggat min. 30 menit'),
             ],
           ),
+          if (_fulfillment == null) ...[
+            const SizedBox(height: 8),
+            Text('Wajib dipilih sebelum mengajukan.', style: TextStyle(fontSize: 12, color: Colors.orange.shade800)),
+          ],
         ],
       ),
     );
@@ -517,7 +531,8 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
   /// Tenggat permintaan (Tahap 7, PRD-A2): gudang dinilai tepat waktu bila
   /// kiriman pertamanya berangkat paling lambat jam ini.
   Widget _neededByField() {
-    final problem = (!_isEdit || _neededByTouched) ? neededByProblem(_neededBy, DateTime.now()) : null;
+    final problem =
+        (!_isEdit || _neededByTouched) ? neededByProblem(_neededBy, DateTime.now(), pickup: _isPickup) : null;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -559,7 +574,7 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final (label, at) in neededByShortcuts(DateTime.now()))
+              for (final (label, at) in neededByShortcuts(DateTime.now(), pickup: _isPickup))
                 ChoiceChip(
                   label: Text(label),
                   selected: _neededBy == at,
@@ -648,7 +663,9 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
                   child: Text(
                     filledCount == 0
                         ? 'Belum ada barang diisi'
-                        : '$filledCount barang akan diminta',
+                        : _fulfillment == null
+                            ? 'Pilih Antar atau Pick up di atas'
+                            : '$filledCount barang akan diminta',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
@@ -673,7 +690,7 @@ class _StockRequestFormPageState extends ConsumerState<StockRequestFormPage> {
             const SizedBox(height: 10),
             ElevatedButton(
               onPressed:
-                  _saving || filledCount == 0 ? null : () => _save(catalogue),
+                  _saving || filledCount == 0 || _fulfillment == null ? null : () => _save(catalogue),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.brandBlue,
                 foregroundColor: Colors.white,

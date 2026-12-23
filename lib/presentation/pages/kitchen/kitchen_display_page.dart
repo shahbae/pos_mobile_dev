@@ -99,7 +99,10 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
     final state = ref.watch(kitchenDisplayProvider);
     final notifier = ref.read(kitchenDisplayProvider.notifier);
     final views = ref.watch(kitchenViewsProvider);
-    final view = _picked != null && views.contains(_picked) ? _picked! : views.first;
+    final handover = ref.watch(kitchenHandoverProvider);
+    // Semua tugasnya sedang dipegang rekan (izin keluar, no. 106).
+    final handedOver = views.isEmpty;
+    final view = handedOver ? KitchenView.server : (_picked != null && views.contains(_picked) ? _picked! : views.first);
     final orders = kitchenOrdersForView(state.orders, view);
     // Peran hanya dibaca bila ada pesanan web: layar kasir biasa tidak
     // bergantung pada sesi login sama sekali (sama seperti sebelum Tahap 8).
@@ -138,9 +141,12 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
       body: SafeArea(
         child: state.loading
             ? const Center(child: CircularProgressIndicator())
+            : handedOver
+            ? _HandedOverState(to: handover?.handedTo ?? '')
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (handover != null && handover.takenFrom.isNotEmpty) _TakenDutyBanner(label: handover.takenLabel),
                   _ViewHeader(
                     views: views,
                     view: view,
@@ -524,6 +530,20 @@ class _OrderCard extends StatelessWidget {
                             color: AppTheme.textSecondary,
                           ),
                         ),
+                      // K9 (revisi 13 Des): pesanan jatah menyebut penerimanya.
+                      if (order.recipientLine.isNotEmpty)
+                        Text(
+                          order.recipientLine,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.brandBlue,
+                          ),
+                        ),
+                      // K10: jatah yang memakai kantong plastik diberi tanda.
+                      if (order.allowanceWithBag) AllowanceBagMark(order: order),
                       // Janji siap yang tercetak di nota pelanggan. Tanpa
                       // estimasi baris ini tidak muncul sama sekali.
                       if (order.hasEstimate) _EstimateLine(order: order),
@@ -578,7 +598,7 @@ class _OrderCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    order.paymentMethod.toUpperCase(),
+                    order.paymentLabel,
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -841,6 +861,69 @@ class _ConnectionBadge extends StatelessWidget {
               fontSize: 11,
               fontWeight: FontWeight.w900,
               color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Pengganti antrean bagi yang sedang izin keluar dan menyerahkan tugasnya.
+class _HandedOverState extends StatelessWidget {
+  final String to;
+  const _HandedOverState({required this.to});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.directions_walk, size: 48, color: AppTheme.textSecondary),
+            const SizedBox(height: 12),
+            Text(
+              to.isEmpty ? 'Tugasmu sedang dipegang rekan' : 'Tugasmu sedang dipegang $to',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppTheme.textPrimary),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Kamu sedang izin keluar. Monitoring kembali ke sini begitu kamu ketuk "Saya sudah kembali" di tab Profil.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Pemberitahuan bagi penerima serah tugas.
+class _TakenDutyBanner extends StatelessWidget {
+  final String label;
+  const _TakenDutyBanner({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEA580C).withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.swap_horiz, size: 20, color: Color(0xFFEA580C)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Kamu juga memegang tugas $label yang sedang izin keluar.',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
             ),
           ),
         ],

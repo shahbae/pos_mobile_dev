@@ -24,12 +24,12 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage> {
   final TextEditingController _amountController = TextEditingController();
   final TextEditingController _descController = TextEditingController();
   
-  String _selectedCategory = 'operational';
+  /// K4 (revisi 12 Des): kategori selalu Operasional, pilihan dibuang.
+  static const _selectedCategory = 'operational';
 
   /// Jenis Biaya (Tahap 7) — wajib, lihat [CostTypeField].
   int? _costTypeId;
   DateTime _selectedDate = DateTime.now();
-  final List<String> _categories = ['operational', 'marketing', 'salary', 'other'];
 
   XFile? _photo;
   static const _allowedExt = {'jpg', 'jpeg', 'png', 'webp'};
@@ -230,31 +230,6 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage> {
                         enabled: !_loading,
                         amountController: _amountController,
                         onChanged: (v) => setState(() => _costTypeId = v),
-                      ),
-
-                      const SizedBox(height: 20),
-
-                      const Text('Kategori Pengeluaran *',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF374151))),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
-                        value: _selectedCategory,
-                        decoration: InputDecoration(
-                          filled: true,
-                          fillColor: const Color(0xFFF9FAFB),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE5E7EB))),
-                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: cs.primary, width: 1.6)),
-                        ),
-                        items: _categories.map((t) {
-                          String label = t;
-                          if (t == 'operational') label = 'Operasional';
-                          if (t == 'marketing') label = 'Marketing';
-                          if (t == 'salary') label = 'Gaji Pegawai';
-                          if (t == 'other') label = 'Lainnya';
-                          return DropdownMenuItem(value: t, child: Text(label));
-                        }).toList(),
-                        onChanged: (v) => setState(() => _selectedCategory = v!),
                       ),
 
                       const SizedBox(height: 20),

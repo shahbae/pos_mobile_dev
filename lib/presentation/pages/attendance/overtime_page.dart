@@ -239,12 +239,14 @@ class OvertimeCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Text('${ot.standby ? 'Siaga' : 'Lembur'} ${ot.hoursLabel}',
+          Text(ot.titleLabel,
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
-          Text(
-            ot.crossLocation ? 'Di ${ot.location.name} (bantuan dari ${ot.home.name})' : 'Di ${ot.location.name}',
-            style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
-          ),
+          // Siaga pengingat (J7) belum punya lokasi lembur.
+          if (!ot.isReminder)
+            Text(
+              ot.crossLocation ? 'Di ${ot.location.name} (bantuan dari ${ot.home.name})' : 'Di ${ot.location.name}',
+              style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+            ),
           if (ot.note.isNotEmpty)
             Text(ot.note, style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
           if (ot.checkInAt != null) ...[
@@ -268,14 +270,19 @@ class OvertimeCard extends StatelessWidget {
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(color: const Color(0xFFFFF7ED), borderRadius: BorderRadius.circular(10)),
               child: const Text(
-                'Siaga: tunggu panggilan SPV. Begitu dipanggil, HP berbunyi dan tombol masuk ulang terbuka. Tidak dipanggil = tidak dibayar.',
+                'Siaga: bersiap di rumah dan tunggu kabar SPV. Kalau siagamu dijadikan lembur, HP berbunyi, jam dan lokasi lemburnya '
+                'muncul di sini, dan tombol masuk ulang terbuka. Tidak dijadikan lembur = tidak dibayar.',
                 style: TextStyle(fontSize: 12.5, color: Color(0xFF9A3412)),
               ),
             ),
           ] else if (ot.isScheduled && ot.date.compareTo(today) <= 0) ...[
             if (ot.standby && ot.calledAt != null) ...[
               const SizedBox(height: 6),
-              Text('Dipanggil ${_clock.format(ot.calledAt!.toLocal())} — datang dan absen masuk sekarang.',
+              Text(
+                  // J7: siaga bisa dijadikan lembur sebelum jam mulainya.
+                  ot.windowStart != null && DateTime.now().isBefore(ot.windowStart!)
+                      ? 'Siagamu jadi lembur (dikabari ${_clock.format(ot.calledAt!.toLocal())}). Absen masuk ulang di lokasi lembur sebelum jam mulai.'
+                      : 'Dipanggil ${_clock.format(ot.calledAt!.toLocal())} — datang dan absen masuk sekarang.',
                   style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFFEA580C))),
             ],
             const SizedBox(height: 10),
@@ -330,7 +337,7 @@ class OvertimeEntryCard extends ConsumerWidget {
                 children: [
                   Text(first.isActive ? 'Sedang lembur' : first.waitingCall ? 'Siaga lembur' : 'Ada jadwal lembur',
                       style: const TextStyle(fontWeight: FontWeight.w900, color: AppTheme.textPrimary)),
-                  Text('${first.hoursLabel} di ${first.location.name}'
+                  Text('${first.isReminder ? 'Siap siaga, tunggu kabar SPV' : '${first.hoursLabel} di ${first.location.name}'}'
                       '${pending.length > 1 ? ' · +${pending.length - 1} lagi' : ''}',
                       style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
                 ],

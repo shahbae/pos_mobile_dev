@@ -108,13 +108,22 @@ void main() {
       expect(find.text('Ditinggal 1'), findsOneWidget);
     });
 
-    testWidgets('belum siap: hanya Ditinggal, tanpa Diserahkan', (tester) async {
-      final k = _Kitchen(_Repo(), [_order(2, 13, kitchenStatusQueued)]);
-      await _pump(tester, k);
-      await tester.tap(find.text('#13 · 4m'));
-      await tester.pumpAndSettle();
-      expect(find.widgetWithText(OutlinedButton, 'Ditinggal'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Diserahkan'), findsNothing);
+    // Revisi owner 12 Des: Ditinggal hanya untuk pesanan yang sudah Siap
+    // (server menolak yang belum jadi), jadi pesanan antre tanpa tombol.
+    testWidgets('belum siap: tanpa Ditinggal maupun Diserahkan', (tester) async {
+      for (final status in [kitchenStatusQueued, kitchenStatusPreparing]) {
+        final repo = _Repo();
+        final k = _Kitchen(repo, [_order(2, 13, status)]);
+        await _pump(tester, k);
+        await tester.tap(find.text('#13 · 4m'));
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(OutlinedButton, 'Ditinggal'), findsNothing, reason: status);
+        expect(find.widgetWithText(FilledButton, 'Diserahkan'), findsNothing, reason: status);
+        expect(find.byKey(const ValueKey('queue-sheet-not-ready')), findsOneWidget, reason: status);
+        expect(repo.calls, isEmpty);
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('daftar Ditinggal: pelanggan kembali → Diserahkan', (tester) async {

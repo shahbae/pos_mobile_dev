@@ -376,7 +376,7 @@ class _AttendancePageState extends ConsumerState<AttendancePage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('Deep cleaning belum lengkap'),
         content: Text([
-          'Absen pulang Shift 2 malam ini menunggu ceklis deep cleaning terkirim semua.',
+          'Absen pulang hari ini menunggu ceklis deep cleaning shift Anda terkirim semua.',
           if (e.missing.isNotEmpty) 'Belum difoto: ${e.missing.join(', ')}.',
         ].join('\n\n')),
         actions: [
@@ -680,7 +680,27 @@ class _AttendanceCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _PhotoThumb(url: att.checkInPhotoUrl),
+          // Foto masuk dan pulang (revisi owner 12 Des): foto pulang sempat
+          // hilang sejak kartu ini menggantikan kartu Masuk/Pulang (25 Okt).
+          Column(
+            children: [
+              _PhotoThumb(key: const ValueKey('foto-masuk'), url: att.checkInPhotoUrl, caption: 'Masuk'),
+              if (att.checkOutAt != null) ...[
+                const SizedBox(height: 8),
+                if (att.checkOutPhotoUrl?.isNotEmpty == true)
+                  _PhotoThumb(key: const ValueKey('foto-pulang'), url: att.checkOutPhotoUrl, caption: 'Pulang')
+                else
+                  // Ditutup sistem (lupa absen pulang): memang tanpa selfie.
+                  const SizedBox(
+                    key: ValueKey('foto-pulang-kosong'),
+                    width: 64,
+                    child: Text('Pulang tanpa foto',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                  ),
+              ],
+            ],
+          ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -879,11 +899,12 @@ class _ShiftPicker extends StatelessWidget {
 
 class _PhotoThumb extends StatelessWidget {
   final String? url;
-  const _PhotoThumb({required this.url});
+  final String? caption;
+  const _PhotoThumb({super.key, required this.url, this.caption});
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
+    final photo = ClipRRect(
       borderRadius: BorderRadius.circular(14),
       child: SizedBox(
         width: 64,
@@ -903,6 +924,14 @@ class _PhotoThumb extends StatelessWidget {
                 ),
               ),
       ),
+    );
+    if (caption == null) return photo;
+    return Column(
+      children: [
+        photo,
+        const SizedBox(height: 2),
+        Text(caption!, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+      ],
     );
   }
 }

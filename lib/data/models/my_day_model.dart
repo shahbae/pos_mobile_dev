@@ -130,6 +130,43 @@ class MyDayOvertime {
       );
 }
 
+/// Tugas rekan yang sedang izin keluar dan diserahkan ke orang ini.
+class MyDayTakenDuty {
+  final String name;
+
+  /// `cashier` | `server` | `both`.
+  final String duty;
+
+  const MyDayTakenDuty({required this.name, required this.duty});
+}
+
+/// Serah tugas izin keluar yang sedang berjalan (no. 106, 20 Des 2026). Server
+/// yang menentukan pemegangnya, termasuk bila serah tugasnya berantai.
+class MyDayHandover {
+  final int branchId;
+
+  /// Nama yang sekarang memegang tugas orang ini; kosong = tidak sedang
+  /// menyerahkan tugas.
+  final String handedTo;
+  final List<MyDayTakenDuty> takenFrom;
+
+  const MyDayHandover({required this.branchId, this.handedTo = '', this.takenFrom = const []});
+
+  bool get isHandedOver => handedTo.isNotEmpty;
+
+  /// "Kasir dari Aenah, Penyaji dari Budi".
+  String get takenLabel => [for (final t in takenFrom) '${ScheduleDuty.label(t.duty)} dari ${t.name}'].join(', ');
+
+  factory MyDayHandover.fromJson(Map<String, dynamic> json) => MyDayHandover(
+        branchId: _toInt(json['branch_id']) ?? 0,
+        handedTo: json['handed_to']?.toString() ?? '',
+        takenFrom: [
+          for (final e in (json['taken_from'] is List ? json['taken_from'] as List : const []))
+            if (e is Map) MyDayTakenDuty(name: e['name']?.toString() ?? '', duty: e['duty']?.toString() ?? 'both'),
+        ],
+      );
+}
+
 /// Hari saya: shift hari ini, absen hari ini, dan apakah masih ada shift lagi.
 class MyDay {
   final String date;
@@ -151,6 +188,9 @@ class MyDay {
   /// Lembur yang sedang berjalan (revisi owner 26 Nov 2026), atau null.
   final MyDayOvertime? activeOvertime;
 
+  /// Serah tugas izin keluar yang menyangkut orang ini, atau null.
+  final MyDayHandover? handover;
+
   /// Absen terakhir hari ini ditutup sistem di batas absen pulang.
   final bool autoCheckout;
 
@@ -164,6 +204,7 @@ class MyDay {
     this.openAttendanceId,
     this.hasNextShift = false,
     this.activeOvertime,
+    this.handover,
     this.autoCheckout = false,
   }) : receivedAt = receivedAt ?? DateTime.now();
 
@@ -193,6 +234,9 @@ class MyDay {
       hasNextShift: json['has_next_shift'] == true,
       activeOvertime: json['active_overtime'] is Map
           ? MyDayOvertime.fromJson(Map<String, dynamic>.from(json['active_overtime'] as Map))
+          : null,
+      handover: json['handover'] is Map
+          ? MyDayHandover.fromJson(Map<String, dynamic>.from(json['handover'] as Map))
           : null,
       autoCheckout: json['auto_checkout'] == true,
     );
@@ -258,6 +302,41 @@ class MyDay {
         for (final s in shifts)
           if (branchId != null && s.location.isBranch && s.location.id == branchId) s,
       ];
+
+  /// Lembur yang sedang berjalan di cabang [branchId], atau null.
+  MyDayOvertime? overtimeAtBranch(int? branchId) {
+    final ot = activeOvertime;
+    if (ot == null || branchId == null) return null;
+    return ot.location.isBranch && ot.location.id == branchId ? ot : null;
+  }
+
+  /// Posisi yang berlaku di cabang [branchId] (bug K8, 13 Des 2026): selama
+  /// lembur berjalan di sana, hanya posisi lemburnya; selain itu posisi semua
+  /// shift di sana. Cerminan `CrewMayWork` di server, yang juga mendahulukan
+  /// lembur. Contoh: shift Kasir 15.00–23.00 + lembur Penyaji 12.00–15.00 →
+  /// pukul 12.47 posisinya Penyaji.
+  List<String?> dutiesAtBranch(int? branchId) {
+    final ot = overtimeAtBranch(branchId);
+    if (ot != null) return [ot.duty];
+    return [for (final s in shiftsAtBranch(branchId)) s.duty];
+  }
+
+  /// Serah tugas izin keluar di cabang [branchId], atau null.
+  MyDayHandover? handoverAtBranch(int? branchId) {
+    final h = handover;
+    return h != null && branchId != null && h.branchId == branchId ? h : null;
+  }
+
+  /// Posisi untuk layar Monitoring di cabang [branchId] (no. 106): selama izin
+  /// keluar, tugas yang diserahkan pindah ke penerimanya. Kosong = semua
+  /// tugasnya sedang dipegang rekan. Menu Kasir TIDAK memakai ini; ia tetap
+  /// mengikuti [dutiesAtBranch], sama dengan server.
+  List<String?> monitoringDutiesAtBranch(int? branchId) {
+    final own = dutiesAtBranch(branchId);
+    final h = handoverAtBranch(branchId);
+    if (h == null) return own;
+    return [if (!h.isHandedOver) ...own, for (final t in h.takenFrom) t.duty];
+  }
 }
 
 Map<String, dynamic> _map(dynamic v) =>

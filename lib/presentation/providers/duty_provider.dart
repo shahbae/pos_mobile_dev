@@ -11,11 +11,12 @@ import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 
 /// Tugas kasir hari ini di [branchId]: true = ada shift bertugas kasir (atau
 /// kasir & penyaji), false = semua shift di sana bertugas penyaji, null = tidak
-/// ada jadwal di cabang itu. Cerminan `CrewMayWork` di BE.
+/// ada jadwal di cabang itu. Selama lembur berjalan di cabang itu, posisi
+/// lemburnya yang menentukan (bug K8). Cerminan `CrewMayWork` di BE.
 bool? cashierDutyOf(MyDay day, int? branchId) {
-  final here = day.shiftsAtBranch(branchId);
+  final here = day.dutiesAtBranch(branchId);
   if (here.isEmpty) return null;
-  return here.any((s) => ScheduleDuty.holdsCashier(s.duty));
+  return here.any(ScheduleDuty.holdsCashier);
 }
 
 /// Tugas terakhir yang diketahui, per tanggal dan cabang — supaya POS tetap
@@ -71,15 +72,25 @@ Set<KitchenView> kitchenViewsForDuties(Iterable<String?> duties) {
   return views.isEmpty ? KitchenView.values.toSet() : views;
 }
 
-/// Karyawan melihat tampilan sesuai tugasnya di cabang aktif hari ini. Owner,
-/// SPV, leader, dan produksi tidak bertugas lewat jadwal kasir/penyaji, jadi
-/// keduanya terbuka.
+/// Serah tugas izin keluar di cabang aktif (no. 106), atau null.
+final kitchenHandoverProvider = Provider<MyDayHandover?>((ref) {
+  final branchId = ref.watch(authProvider.select((s) => s.branchId));
+  return ref.watch(myDayProvider).valueOrNull?.handoverAtBranch(branchId);
+});
+
+/// Karyawan melihat tampilan sesuai tugasnya di cabang aktif hari ini; selama
+/// lembur berjalan di sana, sesuai posisi lemburnya (bug K8). Tugas yang
+/// diserahkan saat izin keluar pindah ke penerimanya (no. 106), jadi hasilnya
+/// KOSONG bagi yang sedang menyerahkan. Owner, SPV, leader, dan produksi tidak
+/// bertugas lewat jadwal kasir/penyaji, jadi keduanya terbuka.
 final kitchenViewsProvider = Provider<Set<KitchenView>>((ref) {
   final auth = ref.watch(authProvider);
   if (!isDutyGated(auth.held)) return KitchenView.values.toSet();
   final day = ref.watch(myDayProvider).valueOrNull;
   if (day == null) return KitchenView.values.toSet();
-  return kitchenViewsForDuties(day.shiftsAtBranch(auth.branchId).map((s) => s.duty));
+  final duties = day.monitoringDutiesAtBranch(auth.branchId);
+  if (duties.isEmpty && (day.handoverAtBranch(auth.branchId)?.isHandedOver ?? false)) return const {};
+  return kitchenViewsForDuties(duties);
 });
 
 /// Pita monitoring kasir di kepala Pilih Produk (revisi owner 21 Nov 2026):

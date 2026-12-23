@@ -385,6 +385,9 @@ void main() {
 
       await tester.enterText(find.byType(TextField).at(1), '2');
       await tester.pumpAndSettle();
+      // K2: cara ambil wajib dipilih dulu (paling atas, tanpa bawaan).
+      await tester.tap(find.byKey(const ValueKey('fulfillment-delivery')));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('Dibutuhkan paling lambat'), 200, scrollable: _page());
       final tomorrow10 = defaultNeededBy(DateTime.now());
       expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Besok 10.00')).selected, isTrue);
@@ -430,6 +433,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Jenis Biaya *'), findsOneWidget);
+      // K4 (revisi 12 Des): pilihan kategori dibuang, selalu Operasional.
+      expect(find.text('Kategori Pengeluaran *'), findsNothing);
       await tester.enterText(find.byType(TextFormField).first, '25000');
       await tester.scrollUntilVisible(find.text('Simpan Pengeluaran'), 300, scrollable: _page());
       await tester.tap(find.text('Simpan Pengeluaran'));

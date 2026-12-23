@@ -259,22 +259,11 @@ class _ProductTransactionPageState extends ConsumerState<ProductTransactionPage>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(16),
-                                        child: _ProductThumb(imageUrl: product.imageUrl),
-                                      ),
-                                      // Revisi owner 9 Des (T4): 🔥 = komisi
-                                      // kasir, ⭐ = poin KPI up-selling.
-                                      if (product.upsellCommission > 0 || product.isUpsell)
-                                        Positioned(
-                                          top: 6,
-                                          left: 6,
-                                          child: UpsellBadges(fire: product.upsellCommission > 0, star: product.isUpsell),
-                                        ),
-                                    ],
+                                  child: SizedBox.expand(
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(16),
+                                      child: _ProductThumb(imageUrl: product.imageUrl),
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -301,7 +290,6 @@ class _ProductTransactionPageState extends ConsumerState<ProductTransactionPage>
                                 ),
                                 const SizedBox(height: 6),
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
                                     // Indikator ketersediaan; disembunyikan bila
                                     // productReady == null (view lintas cabang).
@@ -316,6 +304,24 @@ class _ProductTransactionPageState extends ConsumerState<ProductTransactionPage>
                                       )
                                     else
                                       const SizedBox.shrink(),
+                                    const SizedBox(width: 6),
+                                    // 🔥 = komisi kasir, ⭐ = poin KPI
+                                    // up-selling. Besar di sebelah tombol +,
+                                    // sesuai contoh owner 12 Des (K5);
+                                    // mengecil sendiri di kartu yang sempit.
+                                    Expanded(
+                                      child: Align(
+                                        alignment: Alignment.centerRight,
+                                        child: product.upsellCommission > 0 || product.isUpsell
+                                            ? FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: UpsellBadges(
+                                                    fire: product.upsellCommission > 0, star: product.isUpsell),
+                                              )
+                                            : null,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
                                     Container(
                                       padding: const EdgeInsets.all(5),
                                       decoration: BoxDecoration(
@@ -553,14 +559,12 @@ class UpsellBadges extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(999)),
-      child: Text(
-        [if (fire) '🔥', if (star) '⭐'].join(' '),
-        semanticsLabel: [if (fire) 'komisi up-sell', if (star) 'poin up-selling'].join(', '),
-        style: const TextStyle(fontSize: 13),
-      ),
+    return Text(
+      [if (fire) '🔥', if (star) '⭐'].join(),
+      semanticsLabel: [if (fire) 'komisi up-sell', if (star) 'poin up-selling'].join(', '),
+      // Tinggi dikunci supaya kartu bertanda sama tinggi dengan yang tidak.
+      style: const TextStyle(fontSize: 22, height: 1.1),
+      textScaler: TextScaler.noScaling,
     );
   }
 }
