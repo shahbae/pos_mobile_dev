@@ -116,6 +116,13 @@ final printsWebPickupProvider = Provider<bool>((ref) {
   return printsWebPickup(held: auth.held, day: ref.watch(myDayProvider).valueOrNull, branchId: auth.branchId);
 });
 
+/// Tombol "Tidak bisa dibuat" di Monitoring dan pita antrean: tugas kasirnya
+/// dinilai sama dengan pencetak nota ([printsWebPickup]).
+final canMarkPickupFailedProvider = Provider<bool>((ref) {
+  final held = ref.watch(authProvider.select((s) => s.held));
+  return canMarkPickupFailed(held, onCashierDuty: ref.watch(printsWebPickupProvider));
+});
+
 /// Mencetak pesanan web yang Siap, satu per satu dan sekali saja per pesanan.
 /// Server memberi jatah ke satu HP; yang tidak mendapat jatah tidak mencetak.
 class PickupAutoPrinter {

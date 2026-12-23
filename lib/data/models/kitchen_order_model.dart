@@ -133,7 +133,7 @@ String kitchenStatusLabel(String status) {
 
 /// Bagian Web Pickup sebuah kartu (`pickup` di JSON): nomor P yang disebut
 /// pelanggan, jam ambil, dan id pesanan web untuk tombol Selesai / Tidak
-/// diambil / Gagal sistem (`/pickup-orders/:id/…`).
+/// diambil / Tidak bisa dibuat (`/pickup-orders/:id/…`).
 class KitchenPickup {
   final int id;
   final String orderNo;

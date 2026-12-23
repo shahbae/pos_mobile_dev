@@ -261,10 +261,13 @@ Set<String> _norm(Iterable<String> held) => upgradeLegacyRoles(held).toSet();
 bool isOwnerLevel(Iterable<String> held) =>
     _norm(held).intersection(const {'owner', 'supervisor'}).isNotEmpty;
 
-/// Boleh menandai pesanan Web Pickup "Gagal sistem" (Tahap 8): owner, SPV,
-/// leader. Cermin `POST /pickup-orders/:id/fail`.
-bool canMarkPickupFailed(Iterable<String> held) =>
-    _norm(held).intersection(const {'owner', 'supervisor', 'leader'}).isNotEmpty;
+/// Boleh menandai pesanan Web Pickup "Tidak bisa dibuat": owner, SPV, leader,
+/// dan karyawan yang sedang bertugas kasir ([onCashierDuty], 23 Des 2026).
+/// Cermin `POST /pickup-orders/:id/fail`.
+bool canMarkPickupFailed(Iterable<String> held, {required bool onCashierDuty}) {
+  final roles = _norm(held);
+  return roles.intersection(const {'owner', 'supervisor', 'leader'}).isNotEmpty || (onCashierDuty && roles.contains('karyawan'));
+}
 
 /// Boleh memilih cabang sendiri (menu Ganti Cabang): hanya owner & SPV
 /// (revisi uji manual 31 Okt 2026). Cabang kerja role lain mengikuti jadwal

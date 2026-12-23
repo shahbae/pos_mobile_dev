@@ -223,7 +223,7 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
         }
         break;
       case _eventOrderVoided:
-        // Termasuk pesanan web yang ditandai Gagal sistem.
+        // Termasuk pesanan web yang ditandai Tidak bisa dibuat.
         removeEverywhere();
         break;
       default:
@@ -282,7 +282,7 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
   Future<String?> markPickupNoShow(KitchenOrder order) =>
       _pickupAction(order, () => _repo.markPickupNoShow(order.pickup!.id));
 
-  /// Web Pickup — Gagal sistem (owner, SPV, leader).
+  /// Web Pickup — Tidak bisa dibuat.
   Future<String?> markPickupFailed(KitchenOrder order, String reason) =>
       _pickupAction(order, () => _repo.markPickupFailed(order.pickup!.id, reason));
 

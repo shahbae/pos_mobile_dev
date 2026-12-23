@@ -8,11 +8,13 @@ import 'package:intl/date_symbol_data_local.dart';
 
 import 'package:pos_mobile/core/auth/role_access.dart';
 import 'package:pos_mobile/data/models/kitchen_order_model.dart';
+import 'package:pos_mobile/data/models/my_day_model.dart';
 import 'package:pos_mobile/data/models/plastic_model.dart';
 import 'package:pos_mobile/data/models/sedotan_model.dart';
 import 'package:pos_mobile/data/repositories/kitchen_repository.dart';
 import 'package:pos_mobile/data/services/sse_client.dart';
 import 'package:pos_mobile/presentation/pages/kitchen/kitchen_display_page.dart';
+import 'package:pos_mobile/presentation/providers/attendance_provider.dart';
 import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 import 'package:pos_mobile/presentation/providers/duty_provider.dart';
 import 'package:pos_mobile/presentation/providers/kitchen_provider.dart';
@@ -24,7 +26,7 @@ import 'package:pos_mobile/presentation/widgets/push_binder.dart';
 import 'package:pos_mobile/theme/app_theme.dart';
 
 /// Web Pickup di app kasir (Tahap 8 langkah 6): kartu WEB PICKUP, Terjadwal,
-/// Selesai dengan kantong & sedotan, Tidak diambil, Gagal sistem, alarm, dan
+/// Selesai dengan kantong & sedotan, Tidak diambil, Tidak bisa dibuat, alarm, dan
 /// pengingat Tutup Shift. Kontrak: be-pos docs/api-web-pickup-fe.md §5–6.
 
 class _Repo implements KitchenRepository {
@@ -129,7 +131,23 @@ final _sedotans = [
   Sedotan(id: 5, name: 'Tutup cup'),
 ];
 
-List<Override> _overrides(_Kitchen kitchen, {List<String> roles = const ['karyawan'], _Repo? repo}) => [
+MyDay _dutyDay(String duty) => MyDay.fromJson({
+  'date': '2026-12-23',
+  'shifts': [
+    {
+      'schedule_id': 1,
+      'date': '2026-12-23',
+      'shift_code': {'id': 2, 'name': 'Shift 2', 'short_name': 'S2', 'kind': 'work'},
+      'duty': duty,
+      'location': {'type': 'branch', 'id': 12, 'name': 'Juntikebon'},
+      'status': 'checked_in',
+    },
+  ],
+  'attendances': const [],
+}, receivedAt: DateTime.now());
+
+List<Override> _overrides(_Kitchen kitchen, {List<String> roles = const ['karyawan'], String duty = 'server', _Repo? repo}) => [
+  myDayProvider.overrideWith((ref) async => _dutyDay(duty)),
   kitchenDisplayProvider.overrideWith((ref) => kitchen),
   kitchenViewsProvider.overrideWithValue({KitchenView.cashier}),
   authProvider.overrideWith((ref) => _FixedAuth(AuthState(status: AuthStatus.authenticated, role: roles.first, roles: roles, branchId: 12))),
@@ -144,11 +162,11 @@ void _phone(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
-Future<void> _pumpPage(WidgetTester tester, _Kitchen kitchen, {List<String> roles = const ['karyawan']}) async {
+Future<void> _pumpPage(WidgetTester tester, _Kitchen kitchen, {List<String> roles = const ['karyawan'], String duty = 'server'}) async {
   _phone(tester);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: _overrides(kitchen, roles: roles),
+      overrides: _overrides(kitchen, roles: roles, duty: duty),
       child: MaterialApp(theme: AppTheme.lightTheme, home: const KitchenDisplayPage()),
     ),
   );
@@ -213,12 +231,13 @@ void main() {
       expect(pickupSedotanAutoQty(o, SedotanAutoFor.none), 0);
     });
 
-    test('Gagal sistem: owner, SPV, leader saja', () {
-      expect(canMarkPickupFailed(['leader']), isTrue);
-      expect(canMarkPickupFailed(['supervisor']), isTrue);
-      expect(canMarkPickupFailed(['owner']), isTrue);
-      expect(canMarkPickupFailed(['karyawan']), isFalse);
-      expect(canMarkPickupFailed(['finance']), isFalse);
+    test('Tidak bisa dibuat: owner, SPV, leader, dan karyawan yang bertugas kasir', () {
+      for (final r in ['leader', 'supervisor', 'owner']) {
+        expect(canMarkPickupFailed([r], onCashierDuty: false), isTrue, reason: r);
+      }
+      expect(canMarkPickupFailed(['karyawan'], onCashierDuty: false), isFalse);
+      expect(canMarkPickupFailed(['karyawan'], onCashierDuty: true), isTrue);
+      expect(canMarkPickupFailed(['finance'], onCashierDuty: true), isFalse);
     });
   });
 
@@ -311,7 +330,7 @@ void main() {
       expect(find.widgetWithText(TextButton, 'Ditinggal'), findsOneWidget, reason: 'hanya untuk pesanan kasir');
       expect(find.text('QRIS'), findsNothing);
       expect(silenced, containsAll(['pickup-7', 'pickup-9']));
-      // Karyawan tidak mendapat menu Gagal sistem.
+      // Penyaji tidak mendapat menu Tidak bisa dibuat.
       expect(find.byIcon(Icons.more_vert), findsNothing);
     });
 
@@ -379,15 +398,31 @@ void main() {
       expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Tidak diambil')).onPressed, isNotNull);
     });
 
-    testWidgets('leader: Gagal sistem dari kartu dengan alasan', (tester) async {
+    testWidgets('kasir bertugas: Tidak bisa dibuat dari kartu', (tester) async {
+      final repo = _Repo();
+      final k = _Kitchen(repo, orders: [_web(1, 7, 'P001', kitchenStatusQueued)]);
+      await _pumpPage(tester, k, duty: 'cashier');
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tidak bisa dibuat'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.enterText(find.byType(TextField), 'bahan habis');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Tandai'));
+      await tester.pumpAndSettle();
+      expect(repo.calls, ['fail 7:bahan habis']);
+    });
+
+    testWidgets('leader: Tidak bisa dibuat dari kartu dengan alasan', (tester) async {
       final repo = _Repo();
       final k = _Kitchen(repo, orders: [_web(1, 7, 'P001', kitchenStatusPreparing)]);
       await _pumpPage(tester, k, roles: ['leader']);
       await tester.tap(find.byIcon(Icons.more_vert));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Gagal sistem'));
+      await tester.tap(find.text('Tidak bisa dibuat'));
       await tester.pumpAndSettle();
-      final submit = find.widgetWithText(FilledButton, 'Tandai gagal');
+      final submit = find.widgetWithText(FilledButton, 'Tandai');
       expect(tester.widget<FilledButton>(submit).onPressed, isNull, reason: 'alasan minimal 3 huruf');
       await tester.enterText(find.byType(TextField), 'listrik mati');
       await tester.pump();
@@ -420,7 +455,7 @@ void main() {
       expect(find.widgetWithText(FilledButton, 'Selesai'), findsOneWidget);
       expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Tidak diambil')).onPressed, isNull);
       expect(find.textContaining('sesudah jam ambil'), findsOneWidget);
-      expect(find.textContaining('Gagal sistem'), findsNothing, reason: 'karyawan');
+      expect(find.textContaining('Tidak bisa dibuat'), findsNothing, reason: 'penyaji');
     });
 
     testWidgets('Tutup Shift: diingatkan pesanan web yang belum diambil', (tester) async {

@@ -3,10 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:pos_mobile/core/auth/role_access.dart';
 import 'package:pos_mobile/data/models/kitchen_order_model.dart';
 import 'package:pos_mobile/presentation/pages/kitchen/kitchen_display_page.dart';
-import 'package:pos_mobile/presentation/providers/auth_provider.dart';
 import 'package:pos_mobile/presentation/providers/kitchen_provider.dart';
 import 'package:pos_mobile/presentation/providers/pickup_print_provider.dart';
 import 'package:pos_mobile/presentation/widgets/pickup_actions.dart';
@@ -168,7 +166,7 @@ class _QueueChip extends StatelessWidget {
 
 /// Rincian satu pesanan dari pita: isi pesanan, lalu Diserahkan (bila siap)
 /// atau Ditinggal (pelanggan pergi). Pesanan web: Selesai (pilih kantong &
-/// sedotan), Tidak diambil sesudah jam ambil, dan Gagal sistem untuk leader ke
+/// sedotan), Tidak diambil sesudah jam ambil, dan Tidak bisa dibuat untuk kasir ke
 /// atas.
 Future<void> showQueueOrderSheet(BuildContext context, WidgetRef ref, KitchenOrder order) {
   if (order.isWebPickup) return _showWebOrderSheet(context, ref, order);
@@ -251,7 +249,7 @@ Future<void> showQueueOrderSheet(BuildContext context, WidgetRef ref, KitchenOrd
 }
 
 Future<void> _showWebOrderSheet(BuildContext context, WidgetRef ref, KitchenOrder order) {
-  final canFail = canMarkPickupFailed(ref.read(authProvider).held);
+  final canFail = ref.read(canMarkPickupFailedProvider);
   final due = order.noShowDue(DateTime.now());
   final at = order.pickup?.pickupAt;
   return showModalBottomSheet<void>(
@@ -339,7 +337,7 @@ Future<void> _showWebOrderSheet(BuildContext context, WidgetRef ref, KitchenOrde
                     showPickupFailDialog(context, ref, order);
                   },
                   style: TextButton.styleFrom(foregroundColor: AppTheme.danger, padding: EdgeInsets.zero),
-                  child: const Text('Gagal sistem (pesanan tidak bisa dibuat)'),
+                  child: const Text('Tidak bisa dibuat (uang dikembalikan)'),
                 ),
               ),
           ],
