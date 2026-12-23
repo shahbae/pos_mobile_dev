@@ -227,6 +227,17 @@ class PrinterNotifier extends StateNotifier<PrinterState> {
     return true;
   }
 
+  Future<void> _tail = Future.value();
+
+  /// Satu pekerjaan printer dalam satu waktu. Nota pesanan web tercetak sendiri
+  /// (PU13), jadi bisa bertepatan dengan nota jualan; yang datang belakangan
+  /// menunggu gilirannya, bukan memutus sambungan yang sedang dipakai.
+  Future<bool> _inTurn(Future<bool> Function() job) {
+    final result = _tail.then((_) => job());
+    _tail = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
   /// Hubungkan ke printer, lalu cetak nota.
   Future<bool> connectAndPrint({
     required String mac,
@@ -234,7 +245,7 @@ class PrinterNotifier extends StateNotifier<PrinterState> {
     required Receipt receipt,
     String? banner,
     List<String> bannerLines = const [],
-  }) async {
+  }) => _inTurn(() async {
     try {
       if (!await _ensureConnected(mac, name)) return false;
 
@@ -260,10 +271,10 @@ class PrinterNotifier extends StateNotifier<PrinterState> {
       state = state.copyWith(phase: PrinterPhase.idle, error: 'Gagal mencetak: $e');
       return false;
     }
-  }
+  });
 
   /// Hubungkan ke printer lalu kirim tes cetak.
-  Future<bool> connectAndTest({required String mac, required String name}) async {
+  Future<bool> connectAndTest({required String mac, required String name}) => _inTurn(() async {
     try {
       if (!await _ensureConnected(mac, name)) return false;
 
@@ -281,13 +292,13 @@ class PrinterNotifier extends StateNotifier<PrinterState> {
       state = state.copyWith(phase: PrinterPhase.idle, error: 'Gagal tes cetak: $e');
       return false;
     }
-  }
+  });
 
   /// Hubungkan ke printer lalu kirim perintah buka laci kas saja.
   ///
   /// Printer selalu menerima perintah ini walau laci tidak terpasang — jadi
   /// hasil `true` berarti perintah terkirim, bukan jaminan laci terbuka.
-  Future<bool> connectAndOpenDrawer({required String mac, required String name}) async {
+  Future<bool> connectAndOpenDrawer({required String mac, required String name}) => _inTurn(() async {
     try {
       if (!await _ensureConnected(mac, name)) return false;
 
@@ -306,5 +317,5 @@ class PrinterNotifier extends StateNotifier<PrinterState> {
       state = state.copyWith(phase: PrinterPhase.idle, error: 'Gagal buka laci: $e');
       return false;
     }
-  }
+  });
 }

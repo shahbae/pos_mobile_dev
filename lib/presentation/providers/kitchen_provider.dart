@@ -93,6 +93,11 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
   StreamSubscription<SseEvent>? _eventSub;
   bool _disposed = false;
 
+  /// Nomor panggilan [start] terakhir. Pita, layar Monitoring, dan pengawas
+  /// cetak bisa memanggilnya bersamaan (mis. saat app kembali dibuka); hanya
+  /// yang terakhir yang membuka stream, supaya tidak ada koneksi tertinggal.
+  int _run = 0;
+
   /// Pesanan web Terjadwal tidak dikirim lewat SSE saat lunas (baru saat naik
   /// antrean), jadi daftarnya disegarkan dari snapshot: tiap notifikasi masuk
   /// saat app terbuka (`pickup.new`), dan berkala sebagai cadangan bila push
@@ -111,11 +116,13 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
   /// koneksi lama ditutup dulu (dipakai juga saat app kembali dari background).
   Future<void> start() async {
     if (_disposed) return;
+    final run = ++_run;
     await _teardown();
+    if (_disposed || run != _run) return;
 
     _onDutyChanged();
     await _loadSnapshot();
-    if (_disposed) return;
+    if (_disposed || run != _run) return;
 
     final sse = _repo.openStream(
       branchId: _branchId,
