@@ -296,9 +296,9 @@ Future<void> confirmPickupNoShow(BuildContext context, WidgetRef ref, KitchenOrd
     ..showSnackBar(SnackBar(content: Text(err ?? '${order.displayNumber} ditandai tidak diambil'), backgroundColor: err == null ? null : AppTheme.danger));
 }
 
-// ── Gagal sistem ─────────────────────────────────────────────────────────────
+// ── Tidak bisa dibuat ────────────────────────────────────────────────────────
 
-/// Gagal sistem (owner, SPV, leader): pesanan tidak bisa dibuat. Omzetnya
+/// Tidak bisa dibuat (owner, SPV, leader, dan yang bertugas kasir). Omzetnya
 /// keluar dari laporan dan uangnya dikembalikan Finance.
 Future<void> showPickupFailDialog(BuildContext context, WidgetRef ref, KitchenOrder order) async {
   final failed = await showDialog<bool>(
@@ -308,7 +308,7 @@ Future<void> showPickupFailDialog(BuildContext context, WidgetRef ref, KitchenOr
   if (failed == true && context.mounted) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('${order.displayNumber} ditandai gagal; uangnya dikembalikan Finance')));
+      ..showSnackBar(SnackBar(content: Text('${order.displayNumber} ditandai tidak bisa dibuat; uangnya dikembalikan Finance')));
   }
 }
 
@@ -352,13 +352,13 @@ class _FailDialogState extends ConsumerState<_FailDialog> {
   Widget build(BuildContext context) {
     final valid = _reason.text.trim().length >= 3;
     return AlertDialog(
-      title: Text('Gagal sistem · ${widget.order.displayNumber}'),
+      title: Text('Tidak bisa dibuat · ${widget.order.displayNumber}'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            'Pesanan tidak bisa dibuat. Omzetnya langsung keluar dari laporan dan pesanan masuk daftar refund Finance. '
+            'Untuk pesanan yang sudah dibayar tetapi tidak bisa dibuat. Omzetnya langsung keluar dari laporan dan pesanan masuk daftar refund Finance. '
             'Stok dikembalikan bila belum mulai dibuat.',
             style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
           ),
@@ -382,7 +382,7 @@ class _FailDialogState extends ConsumerState<_FailDialog> {
         FilledButton(
           onPressed: _busy || !valid ? null : _submit,
           style: FilledButton.styleFrom(backgroundColor: AppTheme.danger),
-          child: const Text('Tandai gagal'),
+          child: const Text('Tandai'),
         ),
       ],
     );
