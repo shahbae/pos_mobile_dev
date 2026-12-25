@@ -278,6 +278,24 @@ class KitchenDisplayNotifier extends StateNotifier<KitchenDisplayState> {
   Future<String?> completePickup(KitchenOrder order, {Map<int, int> plastics = const {}, Map<int, int> sedotans = const {}}) =>
       _pickupAction(order, () => _repo.completePickup(order.pickup!.id, plastics: plastics, sedotans: sedotans));
 
+  /// Web Pickup — Simpan dulu: kantong dan sedotan dicatat saat minumannya
+  /// dibungkus, pesanannya tetap Siap di layar. Mengembalikan pesan galat
+  /// (mis. stok kantong kurang), atau null bila tersimpan.
+  Future<String?> savePickupPackaging(KitchenOrder order, {Map<int, int> plastics = const {}, Map<int, int> sedotans = const {}}) async {
+    if (order.pickup == null) return 'Bukan pesanan web';
+    try {
+      final saved = await _repo.savePickupPackaging(order.pickup!.id, plastics: plastics, sedotans: sedotans);
+      if (_disposed) return null;
+      state = state.copyWith(
+        orders: [for (final o in state.orders) o.id == order.id && o.pickup != null ? o.copyWith(pickup: o.pickup!.withPackaging(saved)) : o],
+        clearError: true,
+      );
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
   /// Web Pickup — Tidak diambil (sesudah jam ambil lewat).
   Future<String?> markPickupNoShow(KitchenOrder order) =>
       _pickupAction(order, () => _repo.markPickupNoShow(order.pickup!.id));

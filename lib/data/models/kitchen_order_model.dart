@@ -131,6 +131,41 @@ String kitchenStatusLabel(String status) {
   }
 }
 
+/// Satu kantong atau sedotan yang sudah disimpan kasir untuk pesanan web.
+class PickupPackagingItem {
+  final int id;
+  final String name;
+  final int qty;
+
+  const PickupPackagingItem({required this.id, required this.name, required this.qty});
+}
+
+/// Kantong & sedotan yang sudah disimpan kasir ("Simpan dulu", 25 Des) sebelum
+/// pelanggannya datang. Daftar kosong = dipilih tanpa kantong/sedotan.
+class PickupPackaging {
+  final List<PickupPackagingItem> plastics;
+  final List<PickupPackagingItem> sedotans;
+
+  const PickupPackaging({this.plastics = const [], this.sedotans = const []});
+
+  factory PickupPackaging.fromJson(Map<String, dynamic> json) {
+    List<PickupPackagingItem> read(String key) => [
+      for (final e in (json[key] as List? ?? const []).whereType<Map>())
+        PickupPackagingItem(id: _toInt(e['id']) ?? 0, name: e['name']?.toString() ?? '-', qty: _toInt(e['qty']) ?? 0),
+    ];
+    return PickupPackaging(plastics: read('plastics'), sedotans: read('sedotans'));
+  }
+
+  Map<int, int> get plasticQty => {for (final p in plastics) p.id: p.qty};
+  Map<int, int> get sedotanQty => {for (final s in sedotans) s.id: s.qty};
+
+  /// "Plastik 1cup ×1 · Sedotan kecil ×1" untuk kartu.
+  String get label {
+    final all = [...plastics, ...sedotans];
+    return all.isEmpty ? 'Tanpa plastik & sedotan' : all.map((e) => '${e.name} ×${e.qty}').join(' · ');
+  }
+}
+
 /// Bagian Web Pickup sebuah kartu (`pickup` di JSON): nomor P yang disebut
 /// pelanggan, jam ambil, dan id pesanan web untuk tombol Selesai / Tidak
 /// diambil / Tidak bisa dibuat (`/pickup-orders/:id/…`).
@@ -143,7 +178,17 @@ class KitchenPickup {
   /// Notanya sudah tercetak di salah satu HP kasir (PU13).
   final bool printed;
 
-  const KitchenPickup({required this.id, this.orderNo = '', this.pickupAt, this.customerName = '', this.printed = false});
+  /// Kantong & sedotan yang sudah disimpan. Null = belum dipilih.
+  final PickupPackaging? packaging;
+
+  const KitchenPickup({
+    required this.id,
+    this.orderNo = '',
+    this.pickupAt,
+    this.customerName = '',
+    this.printed = false,
+    this.packaging,
+  });
 
   factory KitchenPickup.fromJson(Map<String, dynamic> json) {
     final raw = json['pickup_at']?.toString();
@@ -153,8 +198,18 @@ class KitchenPickup {
       pickupAt: (raw == null || raw.isEmpty) ? null : DateTime.tryParse(raw)?.toLocal(),
       customerName: json['customer_name']?.toString() ?? '',
       printed: json['printed'] == true,
+      packaging: json['packaging'] is Map ? PickupPackaging.fromJson(Map<String, dynamic>.from(json['packaging'] as Map)) : null,
     );
   }
+
+  KitchenPickup withPackaging(PickupPackaging packaging) => KitchenPickup(
+    id: id,
+    orderNo: orderNo,
+    pickupAt: pickupAt,
+    customerName: customerName,
+    printed: printed,
+    packaging: packaging,
+  );
 
   /// Tag notifikasi push pesanan ini (`pickup.new` lalu `pickup.release`
   /// memakai tag yang sama), untuk menghentikan alarm "Buat sekarang".
@@ -309,7 +364,7 @@ class KitchenOrder {
     );
   }
 
-  KitchenOrder copyWith({String? status}) {
+  KitchenOrder copyWith({String? status, KitchenPickup? pickup}) {
     return KitchenOrder(
       id: id,
       branchId: branchId,
@@ -324,7 +379,7 @@ class KitchenOrder {
       queueNo: queueNo,
       estimatedReadyAt: estimatedReadyAt,
       source: source,
-      pickup: pickup,
+      pickup: pickup ?? this.pickup,
       recipientName: recipientName,
       bagQty: bagQty,
     );

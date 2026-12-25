@@ -274,6 +274,16 @@ Future<void> _showWebOrderSheet(BuildContext context, WidgetRef ref, KitchenOrde
             const SizedBox(height: 8),
             for (final it in order.items)
               Text('${it.qty}× ${it.displayName}${it.toppings.isEmpty ? '' : ' + ${it.toppings.join(', ')}'}'),
+            if (order.status == kitchenStatusReady) ...[
+              const SizedBox(height: 12),
+              PickupPackagingLine(
+                order: order,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showPickupCompleteSheet(context, order);
+                },
+              ),
+            ],
             const SizedBox(height: 16),
             Row(
               children: [

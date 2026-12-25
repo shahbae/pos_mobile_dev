@@ -172,7 +172,9 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
                                     crossAxisCount: columns,
                                     mainAxisSpacing: 12,
                                     crossAxisSpacing: 12,
-                                    mainAxisExtent: 280,
+                                    // Pesanan web yang Siap punya baris plastik
+                                    // & sedotan; daftar minumannya tetap lega.
+                                    mainAxisExtent: view == KitchenView.cashier && orders.any((o) => o.isWebPickup && o.status == kitchenStatusReady) ? 324 : 280,
                                   ),
                                   itemCount: orders.length,
                                   itemBuilder: (context, i) {
@@ -191,6 +193,9 @@ class _KitchenDisplayPageState extends ConsumerState<KitchenDisplayPage>
                                           ? () => showPickupCompleteSheet(context, order)
                                           : () => notifier.advance(order),
                                       onPrint: canPrint ? () => _printPickup(order) : null,
+                                      // Plastik & sedotan bisa disimpan sejak
+                                      // Siap, sebelum pelanggannya datang.
+                                      onPackaging: cashier && webHandover ? () => showPickupCompleteSheet(context, order) : null,
                                       // Ditinggal: tugas kasir (revisi 21 Nov),
                                       // hanya untuk pesanan Siap (revisi 8 Des,
                                       // P2). Pesanan web memakai Tidak diambil.
@@ -451,6 +456,9 @@ class _OrderCard extends StatelessWidget {
   /// Web Pickup: nota belum tercetak → Cetak nota (PU13).
   final VoidCallback? onPrint;
 
+  /// Web Pickup Siap: pilih atau lihat plastik & sedotan yang tersimpan.
+  final VoidCallback? onPackaging;
+
   const _OrderCard({
     required this.order,
     required this.canAdvance,
@@ -461,6 +469,7 @@ class _OrderCard extends StatelessWidget {
     this.onNoShow,
     this.onFail,
     this.onPrint,
+    this.onPackaging,
   });
 
   @override
@@ -576,6 +585,12 @@ class _OrderCard extends StatelessWidget {
               itemBuilder: (context, i) => _ItemRow(item: order.items[i]),
             ),
           ),
+
+          if (onPackaging != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: PickupPackagingLine(order: order, onTap: onPackaging!),
+            ),
 
           // Footer: aksi + metode bayar.
           Padding(
