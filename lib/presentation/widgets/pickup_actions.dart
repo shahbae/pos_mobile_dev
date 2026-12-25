@@ -42,23 +42,35 @@ String pickupSubtitle(KitchenOrder o) {
 
 // ── Selesai ──────────────────────────────────────────────────────────────────
 
-/// Lembar Selesai: pilih kantong dan sedotan, lalu serahkan. Kantong mulai 0
-/// (cup dan sealer sudah terpotong saat pesanan dibuat); sedotan terisi
-/// otomatis seperti checkout kasir dan tetap bisa diubah. Mengembalikan true
-/// bila pesanan selesai.
+enum _PackagingAction { save, complete }
+
+/// Lembar plastik & sedotan pesanan web yang Siap, dengan dua tombol:
+/// **Serahkan ke pelanggan** (selesai) dan **Simpan dulu** (pelanggannya belum
+/// datang; pesanan tetap di Monitoring). Kantong mulai 0 (cup dan sealer sudah
+/// terpotong saat pesanan dibuat) dan sedotan terisi otomatis seperti checkout
+/// kasir; yang pernah disimpan terisi lagi. Mengembalikan true bila pesanan
+/// selesai.
 Future<bool> showPickupCompleteSheet(BuildContext context, KitchenOrder order) async {
-  final done = await showModalBottomSheet<bool>(
+  final done = await showModalBottomSheet<_PackagingAction>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
     builder: (_) => _CompleteSheet(order: order),
   );
-  if (done == true && context.mounted) {
+  if (done != null && context.mounted) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('${order.displayNumber} diserahkan')));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            done == _PackagingAction.complete
+                ? '${order.displayNumber} diserahkan'
+                : 'Plastik & sedotan ${order.displayNumber} tersimpan. Tekan Selesai saat pelanggan datang.',
+          ),
+        ),
+      );
   }
-  return done == true;
+  return done == _PackagingAction.complete;
 }
 
 class _CompleteSheet extends ConsumerStatefulWidget {
@@ -70,26 +82,30 @@ class _CompleteSheet extends ConsumerStatefulWidget {
 }
 
 class _CompleteSheetState extends ConsumerState<_CompleteSheet> {
-  final _bags = <int, int>{};
-  Map<int, int>? _straws;
-  bool _busy = false;
+  late final Map<int, int> _bags = {...?widget.order.pickup?.packaging?.plasticQty};
+  late Map<int, int>? _straws = widget.order.pickup?.packaging?.sedotanQty;
+  _PackagingAction? _busy;
   String? _error;
 
   Map<int, int> _strawsFor(List<Sedotan> all) => _straws ??= {for (final s in all) s.id: pickupSedotanAutoQty(widget.order, s.autoFor)};
 
-  Future<void> _submit() async {
+  Future<void> _submit(_PackagingAction action) async {
     setState(() {
-      _busy = true;
+      _busy = action;
       _error = null;
     });
-    final err = await ref.read(kitchenDisplayProvider.notifier).completePickup(widget.order, plastics: _bags, sedotans: _straws ?? const {});
+    final notifier = ref.read(kitchenDisplayProvider.notifier);
+    final straws = _straws ?? const <int, int>{};
+    final err = action == _PackagingAction.complete
+        ? await notifier.completePickup(widget.order, plastics: _bags, sedotans: straws)
+        : await notifier.savePickupPackaging(widget.order, plastics: _bags, sedotans: straws);
     if (!mounted) return;
     if (err == null) {
-      Navigator.pop(context, true);
+      Navigator.pop(context, action);
       return;
     }
     setState(() {
-      _busy = false;
+      _busy = null;
       _error = err;
     });
   }
@@ -99,6 +115,7 @@ class _CompleteSheetState extends ConsumerState<_CompleteSheet> {
     final o = widget.order;
     final plastics = ref.watch(plasticListProvider);
     final sedotans = ref.watch(sedotanListProvider);
+    final ready = _busy == null && !plastics.isLoading && !sedotans.isLoading;
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
@@ -117,7 +134,7 @@ class _CompleteSheetState extends ConsumerState<_CompleteSheet> {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text('Selesai · ${o.displayNumber}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                      Text('Plastik & sedotan · ${o.displayNumber}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
                       const WebPickupBadge(),
                     ],
                   ),
@@ -174,16 +191,72 @@ class _CompleteSheetState extends ConsumerState<_CompleteSheet> {
                       ),
                     ),
                   FilledButton(
-                    onPressed: _busy || plastics.isLoading || sedotans.isLoading ? null : _submit,
+                    onPressed: ready ? () => _submit(_PackagingAction.complete) : null,
                     style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A), minimumSize: const Size(0, 48)),
-                    child: _busy
-                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    child: _busy == _PackagingAction.complete
+                        ? const _ButtonSpinner(Colors.white)
                         : const Text('Serahkan ke pelanggan', style: TextStyle(fontWeight: FontWeight.w900)),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    onPressed: ready ? () => _submit(_PackagingAction.save) : null,
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                    child: _busy == _PackagingAction.save
+                        ? const _ButtonSpinner(webPickupColor)
+                        : const Text('Simpan dulu, pelanggan belum datang', style: TextStyle(fontWeight: FontWeight.w800)),
                   ),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ButtonSpinner extends StatelessWidget {
+  final Color color;
+  const _ButtonSpinner(this.color);
+
+  @override
+  Widget build(BuildContext context) => SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: color));
+}
+
+/// Baris plastik & sedotan di kartu pesanan web yang Siap: ajakan memilih, atau
+/// yang sudah disimpan. Ketuk untuk membuka lembarnya.
+class PickupPackagingLine extends StatelessWidget {
+  final KitchenOrder order;
+  final VoidCallback onTap;
+  const PickupPackagingLine({super.key, required this.order, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final saved = order.pickup?.packaging;
+    final color = saved == null ? webPickupColor : const Color(0xFF15803D);
+    return Material(
+      color: color.withOpacity(0.08),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Row(
+            children: [
+              Icon(saved == null ? Icons.shopping_bag_outlined : Icons.check_circle, size: 16, color: color),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  saved?.label ?? 'Pilih plastik & sedotan',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color),
+                ),
+              ),
+              Icon(saved == null ? Icons.chevron_right : Icons.edit_outlined, size: 16, color: color),
+            ],
+          ),
         ),
       ),
     );
