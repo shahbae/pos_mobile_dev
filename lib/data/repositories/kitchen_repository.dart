@@ -81,18 +81,28 @@ class KitchenRepository {
 
   /// Web Pickup: pelanggan sudah mengambil. [plastics] = {plastic_id: qty}
   /// (kantong saja; cup dan sealer sudah terpotong saat pesanan dibuat),
-  /// [sedotans] = {sedotan_id: qty}. Jumlah 0 tidak dikirim.
+  /// [sedotans] = {sedotan_id: qty}. Jumlah 0 tidak dikirim. Mengganti pilihan
+  /// yang tersimpan, bukan menambah.
   Future<void> completePickup(int pickupId, {Map<int, int> plastics = const {}, Map<int, int> sedotans = const {}}) =>
-      _pickupAction(pickupId, 'complete', {
-        'plastics': [
-          for (final e in plastics.entries)
-            if (e.value > 0) {'plastic_id': e.key, 'qty': e.value},
-        ],
-        'sedotans': [
-          for (final e in sedotans.entries)
-            if (e.value > 0) {'sedotan_id': e.key, 'qty': e.value},
-        ],
-      });
+      _pickupAction(pickupId, 'complete', _packagingBody(plastics, sedotans));
+
+  /// Web Pickup: simpan kantong & sedotan tanpa menyelesaikan pesanan. Hanya
+  /// untuk pesanan yang Siap; menyimpan lagi mengganti pilihan sebelumnya.
+  Future<PickupPackaging> savePickupPackaging(int pickupId, {Map<int, int> plastics = const {}, Map<int, int> sedotans = const {}}) async {
+    final data = await _pickupAction(pickupId, 'packaging', _packagingBody(plastics, sedotans));
+    return PickupPackaging.fromJson(data is Map ? Map<String, dynamic>.from(data) : const {});
+  }
+
+  Map<String, dynamic> _packagingBody(Map<int, int> plastics, Map<int, int> sedotans) => {
+    'plastics': [
+      for (final e in plastics.entries)
+        if (e.value > 0) {'plastic_id': e.key, 'qty': e.value},
+    ],
+    'sedotans': [
+      for (final e in sedotans.entries)
+        if (e.value > 0) {'sedotan_id': e.key, 'qty': e.value},
+    ],
+  };
 
   /// Web Pickup: pelanggan tidak datang. Hanya sesudah jam ambil lewat.
   Future<void> markPickupNoShow(int pickupId) => _pickupAction(pickupId, 'no-show', null);
@@ -115,9 +125,10 @@ class KitchenRepository {
 
   /// Pesan galat server untuk tombol Web Pickup sudah kalimat siap tampil
   /// (stok kantong kurang 422, sudah selesai / belum jam ambil 409, dst.).
-  Future<void> _pickupAction(int pickupId, String action, Map<String, dynamic>? body) async {
+  Future<dynamic> _pickupAction(int pickupId, String action, Map<String, dynamic>? body) async {
     try {
-      await api.dio.post('/pickup-orders/$pickupId/$action', data: body);
+      final res = await api.dio.post('/pickup-orders/$pickupId/$action', data: body);
+      return res.data is Map ? res.data['data'] : null;
     } on DioException catch (e) {
       debugPrint('[KitchenRepo] pickup $action($pickupId) ${e.response?.statusCode}: ${e.response?.data}');
       if (e.response?.statusCode == 404) throw 'Pesanan web tidak ditemukan di cabang ini';

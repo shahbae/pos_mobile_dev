@@ -58,6 +58,24 @@ class _Repo implements KitchenRepository {
   }
 
   @override
+  Future<PickupPackaging> savePickupPackaging(int pickupId, {Map<int, int> plastics = const {}, Map<int, int> sedotans = const {}}) async {
+    calls.add('packaging $pickupId');
+    lastPlastics = Map.of(plastics);
+    lastSedotans = Map.of(sedotans);
+    if (failWith != null) throw failWith!;
+    return PickupPackaging(
+      plastics: [
+        for (final p in _plastics)
+          if ((plastics[p.id] ?? 0) > 0) PickupPackagingItem(id: p.id, name: p.name, qty: plastics[p.id]!),
+      ],
+      sedotans: [
+        for (final x in _sedotans)
+          if ((sedotans[x.id] ?? 0) > 0) PickupPackagingItem(id: x.id, name: x.name, qty: sedotans[x.id]!),
+      ],
+    );
+  }
+
+  @override
   Future<void> markPickupNoShow(int pickupId) async {
     calls.add('noshow $pickupId');
     if (failWith != null) throw failWith!;
@@ -210,6 +228,29 @@ void main() {
       expect(kitchenStatusLabel(o.status), 'Terjadwal');
     });
 
+    test('plastik & sedotan tersimpan dari JSON; tanpa isian = belum dipilih', () {
+      KitchenOrder parse(Object? packaging) => KitchenOrder.fromJson({
+        'id': 1,
+        'branch_id': 12,
+        'status': 'ready',
+        'source': 'web_pickup',
+        'pickup': {'id': 7, 'order_no': 'P012', if (packaging != null) 'packaging': packaging},
+      });
+      expect(parse(null).pickup!.packaging, isNull);
+      expect(parse({'plastics': [], 'sedotans': []}).pickup!.packaging!.label, 'Tanpa plastik & sedotan');
+      final saved = parse({
+        'plastics': [
+          {'id': 1, 'name': 'Plastik 1cup', 'qty': 1},
+        ],
+        'sedotans': [
+          {'id': 4, 'name': 'Sedotan kecil', 'qty': 2},
+        ],
+      });
+      expect(saved.pickup!.packaging!.label, 'Plastik 1cup ×1 · Sedotan kecil ×2');
+      expect(saved.pickup!.packaging!.plasticQty, {1: 1});
+      expect(saved.copyWith(status: kitchenStatusReady).pickup!.packaging, isNotNull, reason: 'copyWith tidak menghilangkannya');
+    });
+
     test('kartu kasir lama tidak berubah', () {
       final o = KitchenOrder.fromJson({'id': 1, 'branch_id': 12, 'status': 'queued', 'queue_no': 5, 'customer_name': 'Budi'});
       expect(o.isWebPickup, isFalse);
@@ -357,6 +398,55 @@ void main() {
       expect(k.state.orders, isEmpty);
     });
 
+    testWidgets('Simpan dulu: pesanan tetap di layar, lalu terisi lagi saat Selesai', (tester) async {
+      final repo = _Repo();
+      final k = _Kitchen(repo, orders: [_web(1, 7, 'P001', kitchenStatusReady)]);
+      await _pumpPage(tester, k);
+      expect(find.text('Pilih plastik & sedotan'), findsOneWidget);
+      await tester.tap(find.text('Pilih plastik & sedotan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Tambah Kantong 1 cup'));
+      await tester.tap(find.byTooltip('Kurangi Sedotan kecil'));
+      await tester.pump();
+      await tester.tap(find.text('Simpan dulu, pelanggan belum datang'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(repo.calls, ['packaging 7'], reason: 'tidak ikut menyelesaikan');
+      expect(k.state.orders.single.status, kitchenStatusReady);
+      expect(find.textContaining('tersimpan. Tekan Selesai saat pelanggan datang'), findsOneWidget);
+      expect(find.text('Kantong 1 cup ×1 · Sedotan besar ×1 · Sedotan kecil ×2'), findsOneWidget);
+      expect(find.text('Pilih plastik & sedotan'), findsNothing);
+
+      // Pelanggan datang: pilihannya sudah terisi, bukan kembali ke bawaan.
+      await tester.tap(find.widgetWithText(FilledButton, 'Selesai'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Serahkan ke pelanggan'));
+      await tester.pumpAndSettle();
+      expect(repo.calls, ['packaging 7', 'complete 7']);
+      expect(repo.lastPlastics, {1: 1});
+      expect(repo.lastSedotans, {3: 1, 4: 2});
+      expect(k.state.orders, isEmpty);
+    });
+
+    testWidgets('Simpan dulu ditolak (kantong habis): lembar tetap terbuka, kartu belum bertanda', (tester) async {
+      final repo = _Repo()..failWith = 'Stok Kantong 1 cup tidak cukup (sisa 0)';
+      final k = _Kitchen(repo, orders: [_web(1, 7, 'P001', kitchenStatusReady)]);
+      await _pumpPage(tester, k);
+      await tester.tap(find.text('Pilih plastik & sedotan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Simpan dulu, pelanggan belum datang'));
+      await tester.pumpAndSettle();
+      expect(find.text('Stok Kantong 1 cup tidak cukup (sisa 0)'), findsOneWidget);
+      expect(find.text('Simpan dulu, pelanggan belum datang'), findsOneWidget);
+      expect(k.state.orders.single.pickup!.packaging, isNull);
+    });
+
+    testWidgets('baris plastik & sedotan hanya di pesanan web yang Siap', (tester) async {
+      final k = _Kitchen(_Repo(), orders: [_web(1, 7, 'P001', kitchenStatusPreparing), _kasir(2, 4, kitchenStatusReady)]);
+      await _pumpPage(tester, k);
+      expect(find.text('Pilih plastik & sedotan'), findsNothing);
+    });
+
     testWidgets('Selesai ditolak (kantong habis): pesan tampil, lembar tetap terbuka', (tester) async {
       final repo = _Repo()..failWith = 'Stok Kantong 1 cup tidak cukup (sisa 0)';
       final k = _Kitchen(repo, orders: [_web(1, 7, 'P001', kitchenStatusReady)]);
@@ -456,6 +546,10 @@ void main() {
       expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Tidak diambil')).onPressed, isNull);
       expect(find.textContaining('sesudah jam ambil'), findsOneWidget);
       expect(find.textContaining('Tidak bisa dibuat'), findsNothing, reason: 'penyaji');
+      await tester.tap(find.text('Pilih plastik & sedotan'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Simpan dulu, pelanggan belum datang'), findsOneWidget);
     });
 
     testWidgets('Tutup Shift: diingatkan pesanan web yang belum diambil', (tester) async {
